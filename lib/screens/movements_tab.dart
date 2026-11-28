@@ -5,6 +5,7 @@ import '../logic/finance.dart';
 import '../logic/money.dart';
 import '../models/models.dart';
 import '../widgets/common.dart';
+import 'deletions_screen.dart';
 import 'dialogs.dart';
 import 'expense_form_screen.dart';
 
@@ -207,6 +208,18 @@ class MovementsTab extends StatelessWidget {
                       onTap: () => showSettlementActions(context, x),
                     ),
                 ],
+                if (s.deletions.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 16, 12, 0),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.history),
+                        label: Text('Ver gastos borrados (${s.deletions.length})'),
+                        onPressed: () => openDeletions(context),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),

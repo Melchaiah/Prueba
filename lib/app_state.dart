@@ -29,6 +29,7 @@ class HouseholdState extends ChangeNotifier {
       repo.watchSettlements(hid).listen(_onSettlements, onError: ignore),
       repo.watchBudgets(hid).listen((v) => _loaded('budgets', () => budgets = v), onError: ignore),
       repo.watchGoals(hid).listen((v) => _loaded('goals', () => goals = v), onError: ignore),
+      repo.watchDeletions(hid).listen(_onDeletions, onError: ignore),
     ]);
   }
 
@@ -43,7 +44,8 @@ class HouseholdState extends ChangeNotifier {
   // app no se repiten avisos viejos (lo pendiente se ve en el Resumen).
 
   static const _streams = {
-    'household', 'expenses', 'recurring', 'incomes', 'settlements', 'budgets', 'goals'
+    'household', 'expenses', 'recurring', 'incomes', 'settlements', 'budgets', 'goals',
+    'deletions',
   };
   final _loadedStreams = <String>{};
 
@@ -184,6 +186,24 @@ class HouseholdState extends ChangeNotifier {
     }
   }
 
+  void _onDeletions(List<DeletionRecord> v) {
+    final before = {for (final r in deletions) r.id: r};
+    final first = !_loadedStreams.contains('deletions');
+    _loaded('deletions', () => deletions = v);
+    if (first) return;
+    for (final r in v) {
+      final old = before[r.id];
+      final what = '"${r.description}" (${_money(r.amount, r.currency)})';
+      if (old == null && r.deletedBy != me && r.requestedBy != me) {
+        // Los que pedí yo ya se avisan como "Gasto borrado".
+        _notify('${nameOf(r.deletedBy)} borró un gasto',
+            '$what. Queda en el registro de gastos borrados.');
+      } else if (old != null && !old.restored && r.restored && r.restoredBy != me) {
+        _notify('${nameOf(r.restoredBy!)} restauró un gasto', what);
+      }
+    }
+  }
+
   // ------------------------------------------------- Pagos entre ustedes
 
   /// Texto para quien tiene que confirmar un pago pendiente.
@@ -228,8 +248,14 @@ class HouseholdState extends ChangeNotifier {
       ];
 
   Future<void> deleteMovement(ExpenseBase e) => e is RecurringExpense
-      ? repo.deleteRecurring(hid, e.id)
-      : repo.deleteExpense(hid, e.id);
+      ? repo.deleteRecurring(hid, e)
+      : repo.deleteExpense(hid, e as Expense);
+
+  Future<void> restoreDeleted(DeletionRecord r) => repo.restoreDeleted(hid, r);
+
+  /// Si puedo restaurar un gasto borrado: los compartidos cualquiera, los
+  /// personales solo su dueño.
+  bool canRestore(DeletionRecord r) => !r.restored && (r.isShared || r.paidBy == me);
 
   Future<void> requestDelete(ExpenseBase e) =>
       repo.setDeleteRequest(hid, e, DeleteRequest(by: me, at: DateTime.now()));
@@ -285,6 +311,9 @@ class HouseholdState extends ChangeNotifier {
   List<Settlement> settlements = [];
   List<Budget> budgets = [];
   List<Goal> goals = [];
+
+  /// Registro de gastos borrados, del más nuevo al más viejo.
+  List<DeletionRecord> deletions = [];
 
   // --- Filtros de la pestaña Movimientos ---
   /// Quién pagó (null = todos).

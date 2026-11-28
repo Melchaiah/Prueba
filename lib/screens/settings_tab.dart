@@ -6,6 +6,7 @@ import '../logic/money.dart';
 import '../models/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'deletions_screen.dart';
 import 'dialogs.dart';
 import 'household_setup_screen.dart';
 import 'summary_tab.dart' show WipeBanner;
@@ -408,6 +409,14 @@ class SettingsTab extends StatelessWidget {
         // ----------------------------------------------------------- Datos
         const SectionHeader('Datos del hogar'),
         ListTile(
+          leading: const Icon(Icons.history),
+          title: const Text('Gastos borrados'),
+          subtitle: Text(s.deletions.isEmpty
+              ? 'Registro de lo que se borra. Todavía está vacío.'
+              : '${s.deletions.length} en el registro. Nadie lo puede editar ni borrar.'),
+          onTap: () => openDeletions(context),
+        ),
+        ListTile(
           leading: Icon(Icons.delete_sweep_outlined, color: scheme.error),
           title: const Text('Borrar datos y empezar de cero'),
           subtitle: Text(
@@ -492,7 +501,7 @@ Future<void> _confirmWipe(BuildContext context, HouseholdState s) async {
                       value: WipeScope.movements,
                       title: Text('Solo movimientos'),
                       subtitle: Text(
-                        'Gastos, cuotas, ingresos y pagos. Quedan los gastos fijos y los presupuestos.',
+                        'Gastos, cuotas, ingresos, pagos y el registro de borrados. Quedan los gastos fijos y los presupuestos.',
                       ),
                     ),
                     RadioListTile<WipeScope>(

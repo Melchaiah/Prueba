@@ -22,6 +22,12 @@ y ven todo sincronizado en tiempo real.
 - **Borrar gastos de la pareja con su permiso**: un gasto que pagó la otra persona no se
   borra directo; se le pide y ella lo acepta o lo deja. Las reglas de Firestore solo
   dejan borrar un gasto a quien lo pagó. Si la pareja modifica un gasto, llega un aviso.
+- **Registro de gastos borrados**: todo gasto compartido o personal visible que se borra
+  queda registrado (qué era, quién lo pagó, quién lo borró, cuándo y quién lo pidió), y
+  la otra persona recibe un aviso. Nadie puede editar ni borrar el registro, y las reglas
+  de Firestore no dejan borrar un gasto visible sin registrarlo. Desde el registro se
+  puede restaurar un gasto. Los personales privados no entran. Un gasto compartido
+  tampoco se puede pasar a personal (se borra y se carga de nuevo).
 - **Avisos en el celular** (gratis, sin servidor): pagos para confirmar, pagos confirmados
   o rechazados, gastos nuevos o modificados por la pareja, pedidos de borrado, presupuestos al 80% o pasados y pedidos de
   borrado. Llegan con la app abierta o en segundo plano; se pueden apagar en Ajustes.

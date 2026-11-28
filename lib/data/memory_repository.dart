@@ -34,6 +34,7 @@ class MemoryRepository implements Repository {
   final Map<String, Map<String, Settlement>> _settlements = {};
   final Map<String, Map<String, Budget>> _budgets = {};
   final Map<String, Map<String, Goal>> _goals = {};
+  final Map<String, Map<String, DeletionRecord>> _deletions = {};
 
   /// Emite el valor actual y lo vuelve a emitir con cada cambio.
   Stream<T> _watch<T>(T Function() read) {
@@ -193,6 +194,7 @@ class MemoryRepository implements Repository {
     _expenses[hid]?.removeWhere((_, e) => mine(e));
     _incomes[hid]?.clear();
     _settlements[hid]?.clear();
+    _deletions[hid]?.clear();
     if (scope == WipeScope.all) {
       _recurring[hid]?.removeWhere((_, e) => mine(e));
       _budgets[hid]?.clear();
@@ -241,8 +243,20 @@ class MemoryRepository implements Repository {
   @override
   Future<void> saveExpense(String hid, Expense e) =>
       _put(_expenses, hid, e.id, e.copyWith(updatedBy: _user!.id));
+  /// Deja constancia del borrado si el gasto lo ven los dos.
+  void _logDeletion(String hid, ExpenseBase e) {
+    if (!isPublic(e, _households[hid]!.member(e.paidBy))) return;
+    final r = DeletionRecord.of(e, deletedBy: _user!.id, at: DateTime.now());
+    _deletions.putIfAbsent(hid, () => {})[r.id] = r;
+  }
+
   @override
-  Future<void> deleteExpense(String hid, String id) => _del(_expenses, hid, id);
+  Future<void> deleteExpense(String hid, Expense e) async {
+    final cur = _expenses[hid]?[e.id];
+    if (cur == null) return;
+    _logDeletion(hid, cur);
+    await _del(_expenses, hid, e.id);
+  }
   @override
   Future<void> saveRecurring(String hid, RecurringExpense r) =>
       _put(_recurring, hid, r.id, r.copyWith(updatedBy: _user!.id));
@@ -258,7 +272,29 @@ class MemoryRepository implements Repository {
     }
   }
   @override
-  Future<void> deleteRecurring(String hid, String id) => _del(_recurring, hid, id);
+  Future<void> deleteRecurring(String hid, RecurringExpense r) async {
+    final cur = _recurring[hid]?[r.id];
+    if (cur == null) return;
+    _logDeletion(hid, cur);
+    await _del(_recurring, hid, r.id);
+  }
+
+  @override
+  Stream<List<DeletionRecord>> watchDeletions(String hid) => _watch(() =>
+      (_deletions[hid]?.values ?? const <DeletionRecord>[]).toList()
+        ..sort((a, b) => b.deletedAt.compareTo(a.deletedAt)));
+
+  @override
+  Future<void> restoreDeleted(String hid, DeletionRecord record) async {
+    final e = record.restoreAs(newId());
+    if (e is RecurringExpense) {
+      _recurring.putIfAbsent(hid, () => {})[e.id] = e.copyWith(updatedBy: _user!.id);
+    } else if (e is Expense) {
+      _expenses.putIfAbsent(hid, () => {})[e.id] = e.copyWith(updatedBy: _user!.id);
+    }
+    _deletions[hid]![record.id] = record.markRestored(_user!.id, DateTime.now());
+    _notify();
+  }
   @override
   Future<void> saveIncome(String hid, Income i) => _put(_incomes, hid, i.id, i);
   @override
@@ -332,6 +368,11 @@ class MemoryRepository implements Repository {
     // Juan avisó que le pagó a Ana; falta que ella lo confirme.
     _settlements[hid] = {
       'x1': Settlement(id: 'x1', from: b, to: a, amount: 5000000, currency: Currency.ars, date: today, createdBy: b, status: SettlementStatus.pending),
+    };
+    // Juan borró una compra y quedó en el registro.
+    final borrado = Expense(id: 'd1', description: 'Pedido delivery', category: 'Salidas', amount: 1850000, currency: Currency.ars, date: today.subtract(const Duration(days: 6)), paidBy: b, isShared: true, split: half, firstInstallment: now);
+    _deletions[hid] = {
+      'expenses_d1': DeletionRecord.of(borrado, deletedBy: b, at: today.subtract(const Duration(days: 2))),
     };
     _budgets[hid] = {
       'b1': const Budget(id: 'b1', category: 'Supermercado', limit: 40000000, currency: Currency.ars),

@@ -22,6 +22,7 @@ import 'repository.dart';
 ///   households/{hid}/settlements/{id}
 ///   households/{hid}/budgets/{id}
 ///   households/{hid}/goals/{id}
+///   households/{hid}/deletions/{col_id}  registro de gastos borrados
 ///
 /// La privacidad se aplica en el servidor (ver firestore.rules): un gasto con
 /// `public == false` solo lo puede leer quien lo pagó.
@@ -240,7 +241,12 @@ class FirestoreRepository implements Repository {
         for (final d in [...shared.docs, ...mine.docs]) d.reference.path: d.reference,
       }.values);
     }
-    for (final col in ['incomes', 'settlements', if (scope == WipeScope.all) ...['budgets', 'goals']]) {
+    for (final col in [
+      'incomes',
+      'settlements',
+      'deletions',
+      if (scope == WipeScope.all) ...['budgets', 'goals'],
+    ]) {
       refs.addAll((await _col(hid, col).get()).docs.map((d) => d.reference));
     }
     for (var i = 0; i < refs.length; i += 400) {
@@ -308,8 +314,21 @@ class FirestoreRepository implements Repository {
         .set({...e.toMap(), 'updatedBy': _uid, 'public': isPublic(e, owner)});
   }
 
+  /// Borra un gasto. Si lo ven los dos, en la misma operación deja el
+  /// registro del borrado (las reglas de Firestore lo exigen).
+  Future<void> _deleteLogged(String hid, String col, ExpenseBase e) async {
+    final owner = await _owner(hid, e.paidBy);
+    final batch = _db.batch();
+    if (isPublic(e, owner)) {
+      final r = DeletionRecord.of(e, deletedBy: _uid, at: DateTime.now());
+      batch.set(_col(hid, 'deletions').doc(r.id), r.toMap());
+    }
+    batch.delete(_col(hid, col).doc(e.id));
+    await batch.commit();
+  }
+
   @override
-  Future<void> deleteExpense(String hid, String id) => _col(hid, 'expenses').doc(id).delete();
+  Future<void> deleteExpense(String hid, Expense e) => _deleteLogged(hid, 'expenses', e);
 
   @override
   Future<void> saveRecurring(String hid, RecurringExpense r) async {
@@ -328,8 +347,32 @@ class FirestoreRepository implements Repository {
   }
 
   @override
-  Future<void> deleteRecurring(String hid, String id) =>
-      _col(hid, 'recurring').doc(id).delete();
+  Future<void> deleteRecurring(String hid, RecurringExpense r) =>
+      _deleteLogged(hid, 'recurring', r);
+
+  @override
+  Stream<List<DeletionRecord>> watchDeletions(String hid) =>
+      _all(hid, 'deletions', DeletionRecord.fromMap)
+          .map((l) => l..sort((a, b) => b.deletedAt.compareTo(a.deletedAt)));
+
+  @override
+  Future<void> restoreDeleted(String hid, DeletionRecord record) async {
+    final e = record.restoreAs(newId());
+    final col = e is RecurringExpense ? 'recurring' : 'expenses';
+    final owner = await _owner(hid, e.paidBy);
+    final data = switch (e) {
+      RecurringExpense r => r.toMap(),
+      Expense x => x.toMap(),
+      _ => <String, dynamic>{},
+    };
+    final batch = _db.batch()
+      ..set(_col(hid, col).doc(e.id), {...data, 'updatedBy': _uid, 'public': isPublic(e, owner)})
+      ..update(_col(hid, 'deletions').doc(record.id), {
+        'restoredBy': _uid,
+        'restoredAt': DateTime.now().millisecondsSinceEpoch,
+      });
+    await batch.commit();
+  }
   @override
   Future<void> saveIncome(String hid, Income i) => _col(hid, 'incomes').doc(i.id).set(i.toMap());
   @override

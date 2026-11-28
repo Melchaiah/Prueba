@@ -199,4 +199,66 @@ void main() {
     expect(anaAlerts.shown.single.$2, contains('70.000'));
     anaState.dispose();
   });
+
+  test('registro de borrados: entran los que ven los dos, no los privados', () async {
+    final repo = MemoryRepository(withDemoData: true);
+    final ana = (await repo.watchUser().first)!;
+    final anaAlerts = SilentNotifier();
+    final anaState = HouseholdState(repo, ana, notifier: anaAlerts);
+    await settle();
+
+    // Juan (que elige en cada gasto) borra uno compartido y su regalo privado.
+    repo.switchToPartner();
+    final juan = (await repo.watchUser().first)!;
+    final juanState = HouseholdState(repo, juan, notifier: SilentNotifier());
+    await settle();
+    final cena = juanState.expenses.firstWhere((e) => e.description == 'Cena');
+    final regalo = juanState.expenses.firstWhere((e) => e.description == 'Regalo sorpresa');
+    await juanState.deleteMovement(cena);
+    await juanState.deleteMovement(regalo);
+    await settle();
+
+    // Ana se entera de la cena, y el regalo privado no aparece en ningún lado.
+    // (La demo ya trae un borrado: "Pedido delivery".)
+    expect(anaState.deletions.map((r) => r.description), ['Cena', 'Pedido delivery']);
+    expect(juanState.deletions.map((r) => r.description), ['Cena', 'Pedido delivery']);
+    final r = anaState.deletions.first;
+    expect(r.deletedBy, 'juan');
+    expect(r.amount, cena.amount);
+    expect(anaAlerts.shown.last.$1, 'Juan borró un gasto');
+    expect(anaAlerts.shown.any((x) => x.$2.contains('Regalo')), isFalse);
+
+    // Un gasto personal visible de Ana también queda registrado.
+    final zapatillas = anaState.expenses.firstWhere((e) => e.description == 'Zapatillas');
+    repo.switchToPartner(); // vuelve a ser Ana
+    await anaState.deleteMovement(zapatillas);
+    await settle();
+    expect(juanState.deletions.map((r) => r.description), containsAll(['Cena', 'Zapatillas']));
+
+    // Se puede restaurar: vuelve a los movimientos con otro id y el registro queda.
+    expect(anaState.canRestore(r), isTrue);
+    await anaState.restoreDeleted(r);
+    await settle();
+    final back = anaState.expenses.where((e) => e.description == 'Cena').single;
+    expect(back.id, isNot(cena.id));
+    expect(back.amount, cena.amount);
+    final again = anaState.deletions.firstWhere((x) => x.description == 'Cena');
+    expect(again.restoredBy, 'ana');
+    expect(anaState.canRestore(again), isFalse);
+    anaState.dispose();
+    juanState.dispose();
+  });
+
+  test('el registro guarda el gasto completo y se lee de vuelta', () {
+    final e = Expense(id: 'x', description: 'Tele', category: 'Hogar', amount: 600000, currency: Currency.ars, date: DateTime(2026, 11, 3), paidBy: 'a', isShared: true, split: const {'a': 50, 'b': 50}, installments: 6, firstInstallment: const YearMonth(2026, 11), deleteRequest: DeleteRequest(by: 'b', at: DateTime(2026, 11, 20)));
+    final r = DeletionRecord.of(e, deletedBy: 'a', at: DateTime(2026, 11, 21));
+    expect(r.id, 'expenses_x');
+    expect(r.requestedBy, 'b');
+    final back = DeletionRecord.fromMap(r.id, r.toMap());
+    expect(back.restored, isFalse);
+    final restored = back.restoreAs('nuevo') as Expense;
+    expect(restored.installments, 6);
+    expect(restored.amount, 600000);
+    expect(restored.deleteRequest, isNull);
+  });
 }

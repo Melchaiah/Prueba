@@ -113,6 +113,9 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
 
   Member? get _myMember => s.household?.member(s.me);
 
+  /// Editando un gasto compartido con pareja: no se puede pasar a personal.
+  bool get _lockShared => widget.existing?.isShared == true && s.partner != null;
+
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     final amount = parseMoney(_amount.text)!;
@@ -204,10 +207,13 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('¿Borrar gasto?'),
-        content: Text(_recurring != null
-            ? 'Se borra el gasto fijo de todos los meses, también de los pasados. '
-                'Si ya no lo pagan, usá "Dejar de repetir".'
-            : 'Esta acción no se puede deshacer.'),
+        content: Text((_recurring != null
+                ? 'Se borra el gasto fijo de todos los meses, también de los pasados. '
+                    'Si ya no lo pagan, usá "Dejar de repetir".'
+                : 'Esta acción no se puede deshacer.') +
+            (s.partner != null && isPublic(e, s.household?.member(e.paidBy))
+                ? '\n\nVa a quedar en el registro de gastos borrados y ${s.partner!.name} recibe un aviso.'
+                : '')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Borrar')),
@@ -281,8 +287,19 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
                 ButtonSegment(value: false, label: Text('Personal'), icon: Icon(Icons.person_outline)),
               ],
               selected: {_shared},
-              onSelectionChanged: (v) => setState(() => _shared = v.first),
+              // Un gasto compartido no pasa a personal: se borra (y queda en
+              // el registro de borrados) y se carga de nuevo.
+              onSelectionChanged: _lockShared ? null : (v) => setState(() => _shared = v.first),
             ),
+            if (_lockShared)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Un gasto compartido no se puede pasar a personal. Si hace falta, borralo y '
+                  'cargalo de nuevo.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
             const SizedBox(height: 16),
             AmountField(
               controller: _amount,

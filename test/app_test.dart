@@ -108,6 +108,26 @@ void main() {
     await tester.tap(find.text('Borrarlo'));
     await tester.pumpAndSettle();
     expect(find.text('Pedidos para borrar'), findsNothing);
+    // Queda en el registro de gastos borrados.
+    await tester.tap(find.text('Movimientos').last);
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 10 && find.textContaining('Ver gastos borrados').evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -400));
+      await tester.pumpAndSettle();
+    }
+    // Que se vaya el mensaje de abajo y bajar hasta el final de la lista.
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, -3000));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Ver gastos borrados (2)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cena'), findsOneWidget);
+    expect(find.textContaining('lo pidió Ana'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, 3000));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Movimientos').last);
     await tester.pumpAndSettle();
     expect(find.text('Regalo sorpresa'), findsOneWidget);

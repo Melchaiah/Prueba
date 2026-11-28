@@ -64,9 +64,17 @@ abstract class Repository {
   Stream<List<Budget>> watchBudgets(String householdId);
 
   Future<void> saveExpense(String householdId, Expense e);
-  Future<void> deleteExpense(String householdId, String id);
+  /// Borra el gasto. Si lo ven los dos, deja un [DeletionRecord] en el
+  /// registro de borrados (en la misma operación).
+  Future<void> deleteExpense(String householdId, Expense e);
   Future<void> saveRecurring(String householdId, RecurringExpense r);
-  Future<void> deleteRecurring(String householdId, String id);
+  Future<void> deleteRecurring(String householdId, RecurringExpense r);
+
+  /// Registro de gastos borrados (solo los que ven los dos).
+  Stream<List<DeletionRecord>> watchDeletions(String householdId);
+
+  /// Vuelve a crear un gasto borrado (con un id nuevo) y lo marca en el registro.
+  Future<void> restoreDeleted(String householdId, DeletionRecord record);
 
   /// Pide (o con null, retira) el borrado de un gasto que pagó la pareja.
   Future<void> setDeleteRequest(String householdId, ExpenseBase e, DeleteRequest? request);

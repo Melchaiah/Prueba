@@ -34,6 +34,16 @@ service cloud.firestore {
     }
 
     match /households/{hid} {
+      // Los dos aceptaron "Borrar datos y empezar de cero".
+      function wipeApproved() {
+        return 'wipe' in household(hid) && household(hid).wipe.approvedBy != null;
+      }
+
+      // Todavía no hay pareja en el hogar.
+      function alone() {
+        return household(hid).memberIds.size() == 1;
+      }
+
       allow read: if signedIn() && request.auth.uid in resource.data.memberIds;
 
       // El plan (gratis/pago) nunca lo escribe la app: solo un servidor.
@@ -87,25 +97,68 @@ service cloud.firestore {
                 && request.resource.data.paidBy == request.auth.uid);
         }
 
-        // Los pagos entre ustedes tienen sus propias reglas (más abajo).
-        allow create: if isMember(hid) && col != 'settlements' && validWrite();
+        // Pagos entre ustedes y registro de borrados tienen sus propias
+        // reglas (más abajo).
+        function ownRules() {
+          return col == 'settlements' || col == 'deletions';
+        }
 
-        // Solo se edita lo que uno puede ver.
-        allow update: if isMember(hid) && col != 'settlements' && validWrite() && (
+        allow create: if isMember(hid) && !ownRules() && validWrite();
+
+        // Solo se edita lo que uno puede ver. Un gasto compartido no se puede
+        // pasar a personal (podría volverse privado y desaparecer sin dejar
+        // rastro): hay que borrarlo, y el borrado queda registrado.
+        allow update: if isMember(hid) && !ownRules() && validWrite() && (
           !isExpenseCol()
           || resource.data.public == true
-          || resource.data.paidBy == request.auth.uid);
+          || resource.data.paidBy == request.auth.uid)
+          && (!isExpenseCol()
+            || resource.data.isShared != true
+            || request.resource.data.isShared == true
+            || alone());
+
+        // En la misma operación se dejó el registro del borrado.
+        function logged() {
+          return existsAfter(/databases/$(database)/documents/households/$(hid)/deletions/$(col + '_' + id));
+        }
 
         // Un gasto lo borra solo quien lo pagó. La pareja puede pedir el
         // borrado (campo deleteRequest) y quien lo pagó lo acepta borrándolo.
-        // Sin pareja, o con un borrado de datos aceptado por los dos, se
-        // puede borrar todo.
-        allow delete: if isMember(hid) && col != 'settlements' && (
+        // Si el gasto lo ven los dos, el borrado tiene que quedar en el
+        // registro. Con un borrado de datos aceptado por los dos se puede
+        // borrar todo; sin pareja, todo lo propio.
+        allow delete: if isMember(hid) && !ownRules() && (
           !isExpenseCol()
-          || resource.data.paidBy == request.auth.uid
-          || household(hid).memberIds.size() == 1
-          || ('wipe' in household(hid)
-              && household(hid).wipe.approvedBy != null));
+          || wipeApproved()
+          || ((resource.data.paidBy == request.auth.uid || alone())
+              && (resource.data.public != true || logged() || alone())));
+      }
+
+      // Registro de gastos borrados: se crea solo junto con el borrado del
+      // gasto, nadie lo edita (salvo marcar que se restauró) y no se borra,
+      // salvo con un borrado de datos aceptado por los dos.
+      match /deletions/{did} {
+        function source(d) {
+          return /databases/$(database)/documents/households/$(hid)/$(d.col)/$(d.expenseId);
+        }
+
+        allow read: if isMember(hid);
+
+        allow create: if isMember(hid)
+          && request.resource.data.deletedBy == request.auth.uid
+          && request.resource.data.col in ['expenses', 'recurring']
+          && did == request.resource.data.col + '_' + request.resource.data.expenseId
+          && request.resource.data.restoredBy == null
+          && exists(source(request.resource.data))
+          && !existsAfter(source(request.resource.data));
+
+        allow update: if isMember(hid)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['restoredBy', 'restoredAt'])
+          && resource.data.restoredBy == null
+          && request.resource.data.restoredBy == request.auth.uid;
+
+        allow delete: if isMember(hid) && (wipeApproved() || alone());
       }
 
       // Pagos entre ustedes: uno lo registra y el otro lo confirma. Mientras
@@ -145,9 +198,8 @@ service cloud.firestore {
           !('status' in resource.data)
           || (resource.data.createdBy == request.auth.uid
               && resource.data.status != 'confirmed')
-          || household(hid).memberIds.size() == 1
-          || ('wipe' in household(hid)
-              && household(hid).wipe.approvedBy != null));
+          || alone()
+          || wipeApproved());
       }
     }
   }

@@ -707,6 +707,127 @@ class Settlement {
       );
 }
 
+/// Registro de un gasto borrado. Se guarda solo para los gastos que ven los
+/// dos (compartidos o personales visibles); nadie lo puede editar ni borrar,
+/// salvo con un borrado de datos aceptado por los dos.
+class DeletionRecord {
+  /// `expenses_<id>` o `recurring_<id>`: un registro por gasto borrado.
+  final String id;
+  final bool recurring;
+  final String expenseId;
+  final String description;
+  final String category;
+
+  /// Monto total (o el mensual, si es un gasto fijo).
+  final int amount;
+  final Currency currency;
+  final String paidBy;
+  final bool isShared;
+  final String deletedBy;
+  final DateTime deletedAt;
+
+  /// Quién pidió el borrado, si lo pidió la otra persona.
+  final String? requestedBy;
+
+  /// El gasto completo, para poder restaurarlo.
+  final Map<String, dynamic> data;
+  final String? restoredBy;
+  final DateTime? restoredAt;
+
+  const DeletionRecord({
+    required this.id,
+    required this.recurring,
+    required this.expenseId,
+    required this.description,
+    required this.category,
+    required this.amount,
+    required this.currency,
+    required this.paidBy,
+    required this.isShared,
+    required this.deletedBy,
+    required this.deletedAt,
+    this.requestedBy,
+    this.data = const {},
+    this.restoredBy,
+    this.restoredAt,
+  });
+
+  static String idFor(ExpenseBase e) =>
+      '${e is RecurringExpense ? 'recurring' : 'expenses'}_${e.id}';
+
+  factory DeletionRecord.of(ExpenseBase e, {required String deletedBy, required DateTime at}) {
+    final data = switch (e) {
+      RecurringExpense r => r.toMap(),
+      Expense x => x.toMap(),
+      _ => <String, dynamic>{},
+    }
+      ..remove('deleteRequest')
+      ..remove('updatedBy');
+    return DeletionRecord(
+      id: idFor(e),
+      recurring: e is RecurringExpense,
+      expenseId: e.id,
+      description: e.description,
+      category: e.category,
+      amount: (data['amount'] as num?)?.toInt() ?? 0,
+      currency: e.currency,
+      paidBy: e.paidBy,
+      isShared: e.isShared,
+      deletedBy: deletedBy,
+      deletedAt: at,
+      requestedBy: e.deleteRequest?.by,
+      data: data,
+    );
+  }
+
+  bool get restored => restoredBy != null;
+
+  /// El gasto como estaba, con un id nuevo (así el registro queda como está).
+  ExpenseBase restoreAs(String newId) => recurring
+      ? RecurringExpense.fromMap(newId, Map.of(data))
+      : Expense.fromMap(newId, Map.of(data));
+
+  Map<String, dynamic> toMap() => {
+        'col': recurring ? 'recurring' : 'expenses',
+        'expenseId': expenseId,
+        'description': description,
+        'category': category,
+        'amount': amount,
+        'currency': currency.code,
+        'paidBy': paidBy,
+        'isShared': isShared,
+        'deletedBy': deletedBy,
+        'deletedAt': deletedAt.millisecondsSinceEpoch,
+        'requestedBy': requestedBy,
+        'data': data,
+        'restoredBy': restoredBy,
+        'restoredAt': restoredAt?.millisecondsSinceEpoch,
+      };
+
+  factory DeletionRecord.fromMap(String id, Map<String, dynamic> m) => DeletionRecord(
+        id: id,
+        recurring: m['col'] == 'recurring',
+        expenseId: m['expenseId'] as String? ?? '',
+        description: m['description'] as String? ?? '',
+        category: m['category'] as String? ?? 'Otros',
+        amount: (m['amount'] as num?)?.toInt() ?? 0,
+        currency: Currency.parse(m['currency'] as String?),
+        paidBy: m['paidBy'] as String? ?? '',
+        isShared: m['isShared'] as bool? ?? true,
+        deletedBy: m['deletedBy'] as String? ?? '',
+        deletedAt: DateTime.fromMillisecondsSinceEpoch((m['deletedAt'] as num?)?.toInt() ?? 0),
+        requestedBy: m['requestedBy'] as String?,
+        data: Map<String, dynamic>.from(m['data'] as Map? ?? {}),
+        restoredBy: m['restoredBy'] as String?,
+        restoredAt: m['restoredAt'] == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch((m['restoredAt'] as num).toInt()),
+      );
+
+  DeletionRecord markRestored(String by, DateTime at) => DeletionRecord.fromMap(
+      id, {...toMap(), 'restoredBy': by, 'restoredAt': at.millisecondsSinceEpoch});
+}
+
 /// Tope mensual de gasto compartido para una categoría.
 class Budget {
   final String id;
