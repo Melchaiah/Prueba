@@ -87,9 +87,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Farmacia'), findsOneWidget);
 
-    // Juan sí ve su regalo privado.
+    // Ana no puede borrar la cena que pagó Juan: se lo pide.
+    await tester.ensureVisible(find.text('Cena'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cena'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Pedir que se borre'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pedir borrado'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cena'), findsOneWidget); // sigue estando
+    expect(find.textContaining('Borrado pedido'), findsOneWidget);
+
+    // Juan sí ve su regalo privado, y el pedido de borrar la cena.
     await tester.tap(find.textContaining('Ver como'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Resumen').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Ana quiere borrar "Cena"'), findsOneWidget);
+    await tester.tap(find.text('Borrarlo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pedidos para borrar'), findsNothing);
     await tester.tap(find.text('Movimientos').last);
     await tester.pumpAndSettle();
     expect(find.text('Regalo sorpresa'), findsOneWidget);

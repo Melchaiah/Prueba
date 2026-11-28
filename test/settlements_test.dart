@@ -138,4 +138,65 @@ void main() {
     expect(alerts.shown, isEmpty);
     state.dispose();
   });
+
+  test('borrar un gasto que pagó la pareja: se pide y ella decide', () async {
+    final repo = MemoryRepository(withDemoData: true);
+    final ana = (await repo.watchUser().first)!;
+    final anaAlerts = SilentNotifier();
+    final anaState = HouseholdState(repo, ana, notifier: anaAlerts);
+    await settle();
+    final cena = anaState.expenses.firstWhere((e) => e.description == 'Cena'); // pagó Juan
+    final nafta = anaState.expenses.firstWhere((e) => e.description == 'Nafta'); // pagó Ana
+    expect(anaState.needsDeleteApproval(cena), isTrue);
+    expect(anaState.needsDeleteApproval(nafta), isFalse);
+
+    // Ana pide borrar la cena de Juan: no se borra todavía.
+    await anaState.requestDelete(cena);
+    await settle();
+    expect(anaState.expenses.any((e) => e.id == cena.id), isTrue);
+    expect(anaState.myDeleteRequests.single.id, cena.id);
+
+    // Juan lo ve y lo rechaza: a Ana le llega el aviso.
+    repo.switchToPartner();
+    final juan = (await repo.watchUser().first)!;
+    final juanAlerts = SilentNotifier();
+    final juanState = HouseholdState(repo, juan, notifier: juanAlerts);
+    await settle();
+    expect(juanState.deleteRequestsToAnswer.single.id, cena.id);
+    expect(juanState.pendingActions, greaterThanOrEqualTo(1));
+    await juanState.answerDeleteRequest(juanState.deleteRequestsToAnswer.single, accept: false);
+    await settle();
+    expect(anaAlerts.shown.last.$1, 'Pedido de borrado rechazado');
+    expect(anaState.myDeleteRequests, isEmpty);
+
+    // Ana lo vuelve a pedir; a Juan le llega el aviso y esta vez acepta.
+    await anaState.requestDelete(anaState.expenses.firstWhere((e) => e.id == cena.id));
+    await settle();
+    expect(juanAlerts.shown.last.$1, 'Ana quiere borrar un gasto');
+    await juanState.answerDeleteRequest(juanState.deleteRequestsToAnswer.single, accept: true);
+    await settle();
+    expect(anaState.expenses.any((e) => e.id == cena.id), isFalse);
+    expect(anaAlerts.shown.last.$1, 'Gasto borrado');
+    anaState.dispose();
+    juanState.dispose();
+  });
+
+  test('avisa cuando la pareja modifica un gasto', () async {
+    final repo = MemoryRepository(withDemoData: true);
+    final ana = (await repo.watchUser().first)!;
+    final anaAlerts = SilentNotifier();
+    final anaState = HouseholdState(repo, ana, notifier: anaAlerts);
+    await settle();
+    final nafta = anaState.expenses.firstWhere((e) => e.description == 'Nafta');
+
+    repo.switchToPartner(); // Juan edita la nafta que pagó Ana
+    await repo.saveExpense(
+      'demo',
+      Expense(id: nafta.id, description: 'Nafta', category: nafta.category, amount: 7000000, currency: nafta.currency, date: nafta.date, paidBy: nafta.paidBy, isShared: true, split: nafta.split, firstInstallment: nafta.firstInstallment),
+    );
+    await settle();
+    expect(anaAlerts.shown.single.$1, 'Juan modificó un gasto');
+    expect(anaAlerts.shown.single.$2, contains('70.000'));
+    anaState.dispose();
+  });
 }

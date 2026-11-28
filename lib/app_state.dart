@@ -24,7 +24,7 @@ class HouseholdState extends ChangeNotifier {
     _subs.addAll([
       repo.watchHousehold(hid).listen(_onHousehold, onError: ignore),
       repo.watchExpenses(hid).listen(_onExpenses, onError: ignore),
-      repo.watchRecurring(hid).listen((v) => _loaded('recurring', () => recurring = v), onError: ignore),
+      repo.watchRecurring(hid).listen(_onRecurring, onError: ignore),
       repo.watchIncomes(hid).listen((v) => _loaded('incomes', () => incomes = v), onError: ignore),
       repo.watchSettlements(hid).listen(_onSettlements, onError: ignore),
       repo.watchBudgets(hid).listen((v) => _loaded('budgets', () => budgets = v), onError: ignore),
@@ -68,14 +68,65 @@ class HouseholdState extends ChangeNotifier {
   String _money(int cents, Currency c) => formatMoney(cents, c, compact: true);
 
   void _onExpenses(List<Expense> v) {
-    final before = {for (final e in expenses) e.id};
+    final before = {for (final e in expenses) e.id: e};
     final first = !_loadedStreams.contains('expenses');
     _loaded('expenses', () => expenses = v);
-    if (first || !user.prefs.notifyExpenses) return;
-    for (final e in v) {
-      if (before.contains(e.id) || !e.isShared || e.paidBy == me) continue;
-      _notify('${nameOf(e.paidBy)} cargó un gasto',
-          '${e.description} · ${_money(e.amount, e.currency)}');
+    if (!first) _compareMovements(before, v);
+  }
+
+  void _onRecurring(List<RecurringExpense> v) {
+    final before = {for (final e in recurring) e.id: e};
+    final first = !_loadedStreams.contains('recurring');
+    _loaded('recurring', () => recurring = v);
+    if (!first) _compareMovements(before, v);
+  }
+
+  /// Contenido de un gasto sin los datos de control, para saber si cambió.
+  static String _content(ExpenseBase e) {
+    final m = switch (e) {
+      Expense() => e.toMap(),
+      RecurringExpense() => e.toMap(),
+      _ => <String, dynamic>{},
+    }
+      ..remove('deleteRequest')
+      ..remove('updatedBy');
+    return m.toString();
+  }
+
+  /// Avisos por gastos nuevos, modificados y pedidos de borrado.
+  void _compareMovements(Map<String, ExpenseBase> before, List<ExpenseBase> after) {
+    final now = {for (final e in after) e.id: e};
+    String amount(ExpenseBase e) =>
+        _money(e is RecurringExpense ? e.amount : (e as Expense).amount, e.currency);
+    String label(ExpenseBase e) => '"${e.description}" (${amount(e)})';
+    for (final e in after) {
+      final old = before[e.id];
+      final req = e.deleteRequest;
+      if (old == null) {
+        if (user.prefs.notifyExpenses && e.isShared && e.paidBy != me) {
+          _notify('${nameOf(e.paidBy)} cargó un gasto${e is RecurringExpense ? ' fijo' : ''}',
+              '${e.description} · ${amount(e)}');
+        }
+        continue;
+      }
+      final oldReq = old.deleteRequest;
+      if (req != null && oldReq == null && req.by != me) {
+        _notify('${nameOf(req.by)} quiere borrar un gasto',
+            '${label(e)}. Entrá a la app para aceptar o rechazar.');
+      } else if (req == null && oldReq != null && oldReq.by == me) {
+        _notify('Pedido de borrado rechazado', '${nameOf(e.paidBy)} prefirió dejar ${label(e)}.');
+      } else if (user.prefs.notifyExpenses &&
+          e.updatedBy != null &&
+          e.updatedBy != me &&
+          (e.isShared || e.paidBy == me) &&
+          _content(e) != _content(old)) {
+        _notify('${nameOf(e.updatedBy!)} modificó un gasto', label(e));
+      }
+    }
+    for (final old in before.values) {
+      if (!now.containsKey(old.id) && old.deleteRequest?.by == me) {
+        _notify('Gasto borrado', '${nameOf(old.paidBy)} aceptó borrar ${label(old)}.');
+      }
     }
   }
 
@@ -156,8 +207,42 @@ class HouseholdState extends ChangeNotifier {
           if (x.createdBy == me && !x.isConfirmed) x,
       ];
 
+  // ------------------------------------------------------ Borrar gastos
+
+  List<ExpenseBase> get _allExpenses => [...expenses, ...recurring];
+
+  /// Hay que pedirle permiso a la pareja para borrar este gasto: es
+  /// compartido y lo pagó ella.
+  bool needsDeleteApproval(ExpenseBase e) => partner != null && e.paidBy != me;
+
+  /// Pedidos de borrado sobre gastos que pagué yo.
+  List<ExpenseBase> get deleteRequestsToAnswer => [
+        for (final e in _allExpenses)
+          if (e.deleteRequest != null && e.deleteRequest!.by != me && e.paidBy == me) e,
+      ];
+
+  /// Pedidos de borrado que hice yo y esperan respuesta.
+  List<ExpenseBase> get myDeleteRequests => [
+        for (final e in _allExpenses)
+          if (e.deleteRequest?.by == me) e,
+      ];
+
+  Future<void> deleteMovement(ExpenseBase e) => e is RecurringExpense
+      ? repo.deleteRecurring(hid, e.id)
+      : repo.deleteExpense(hid, e.id);
+
+  Future<void> requestDelete(ExpenseBase e) =>
+      repo.setDeleteRequest(hid, e, DeleteRequest(by: me, at: DateTime.now()));
+
+  Future<void> cancelDeleteRequest(ExpenseBase e) => repo.setDeleteRequest(hid, e, null);
+
+  /// Quien pagó el gasto acepta (se borra) o lo deja como está.
+  Future<void> answerDeleteRequest(ExpenseBase e, {required bool accept}) =>
+      accept ? deleteMovement(e) : repo.setDeleteRequest(hid, e, null);
+
   /// Cosas que necesitan una respuesta mía (para el globito del Resumen).
   int get pendingActions =>
+      deleteRequestsToAnswer.length +
       settlementsToConfirm.length +
       settlements.where((x) => x.createdBy == me && x.isRejected).length +
       (household?.wipe != null && household!.wipe!.requestedBy != me && !household!.wipe!.approved

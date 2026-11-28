@@ -67,6 +67,9 @@ abstract class Repository {
   Future<void> deleteExpense(String householdId, String id);
   Future<void> saveRecurring(String householdId, RecurringExpense r);
   Future<void> deleteRecurring(String householdId, String id);
+
+  /// Pide (o con null, retira) el borrado de un gasto que pagó la pareja.
+  Future<void> setDeleteRequest(String householdId, ExpenseBase e, DeleteRequest? request);
   Future<void> saveIncome(String householdId, Income i);
   Future<void> deleteIncome(String householdId, String id);
   Future<void> saveSettlement(String householdId, Settlement s);

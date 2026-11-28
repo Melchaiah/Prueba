@@ -335,6 +335,22 @@ const defaultCategories = <String>[
 /// Cómo se reparte un gasto compartido: miembro -> porcentaje (suma 100).
 typedef Shares = Map<String, double>;
 
+/// Pedido para borrar un gasto que pagó la otra persona: no se borra hasta
+/// que quien lo pagó lo acepta.
+class DeleteRequest {
+  final String by;
+  final DateTime at;
+  const DeleteRequest({required this.by, required this.at});
+
+  Map<String, dynamic> toMap() => {'by': by, 'at': at.millisecondsSinceEpoch};
+
+  static DeleteRequest? fromMap(Object? m) => m is Map && m['by'] is String
+      ? DeleteRequest(
+          by: m['by'] as String,
+          at: DateTime.fromMillisecondsSinceEpoch((m['at'] as num?)?.toInt() ?? 0))
+      : null;
+}
+
 /// Campos comunes a un gasto puntual y a uno recurrente.
 abstract class ExpenseBase {
   String get id;
@@ -345,6 +361,13 @@ abstract class ExpenseBase {
   bool get isShared;
   Shares get split;
   bool get visibleToPartner;
+
+  /// Pedido de borrado pendiente (null si no hay).
+  DeleteRequest? get deleteRequest;
+
+  /// Quién lo guardó por última vez (null en gastos viejos). Lo completa el
+  /// repositorio al guardar.
+  String? get updatedBy;
 }
 
 class Expense implements ExpenseBase {
@@ -373,6 +396,10 @@ class Expense implements ExpenseBase {
   final YearMonth firstInstallment;
   @override
   final bool visibleToPartner;
+  @override
+  final DeleteRequest? deleteRequest;
+  @override
+  final String? updatedBy;
 
   const Expense({
     required this.id,
@@ -387,9 +414,28 @@ class Expense implements ExpenseBase {
     this.installments = 1,
     required this.firstInstallment,
     this.visibleToPartner = true,
+    this.deleteRequest,
+    this.updatedBy,
   });
 
   YearMonth get lastInstallment => firstInstallment.add(installments - 1);
+
+  Expense copyWith({DeleteRequest? Function()? deleteRequest, String? updatedBy}) => Expense(
+        id: id,
+        description: description,
+        category: category,
+        amount: amount,
+        currency: currency,
+        date: date,
+        paidBy: paidBy,
+        isShared: isShared,
+        split: split,
+        installments: installments,
+        firstInstallment: firstInstallment,
+        visibleToPartner: visibleToPartner,
+        deleteRequest: deleteRequest != null ? deleteRequest() : this.deleteRequest,
+        updatedBy: updatedBy ?? this.updatedBy,
+      );
 
   Map<String, dynamic> toMap() => {
         'description': description,
@@ -404,6 +450,8 @@ class Expense implements ExpenseBase {
         'firstInstallment': firstInstallment.key,
         'lastInstallment': lastInstallment.key,
         'visibleToPartner': visibleToPartner,
+        'deleteRequest': deleteRequest?.toMap(),
+        'updatedBy': updatedBy,
       };
 
   factory Expense.fromMap(String id, Map<String, dynamic> m) => Expense(
@@ -419,6 +467,8 @@ class Expense implements ExpenseBase {
         installments: (m['installments'] as num?)?.toInt() ?? 1,
         firstInstallment: YearMonth.parse(m['firstInstallment'] as String),
         visibleToPartner: m['visibleToPartner'] as bool? ?? true,
+        deleteRequest: DeleteRequest.fromMap(m['deleteRequest']),
+        updatedBy: m['updatedBy'] as String?,
       );
 }
 
@@ -451,6 +501,10 @@ class RecurringExpense implements ExpenseBase {
   /// Ajustes para meses puntuales: mes -> monto en centavos. Un monto 0
   /// significa que ese mes no se paga. Los meses sin ajuste usan [amount].
   final Map<YearMonth, int> overrides;
+  @override
+  final DeleteRequest? deleteRequest;
+  @override
+  final String? updatedBy;
 
   const RecurringExpense({
     required this.id,
@@ -466,6 +520,8 @@ class RecurringExpense implements ExpenseBase {
     this.end,
     this.visibleToPartner = true,
     this.overrides = const {},
+    this.deleteRequest,
+    this.updatedBy,
   });
 
   bool activeIn(YearMonth m) => m >= start && (end == null || m <= end!);
@@ -484,7 +540,12 @@ class RecurringExpense implements ExpenseBase {
     return copyWith(overrides: next);
   }
 
-  RecurringExpense copyWith({YearMonth? Function()? end, Map<YearMonth, int>? overrides}) =>
+  RecurringExpense copyWith({
+    YearMonth? Function()? end,
+    Map<YearMonth, int>? overrides,
+    DeleteRequest? Function()? deleteRequest,
+    String? updatedBy,
+  }) =>
       RecurringExpense(
         id: id,
         description: description,
@@ -499,6 +560,8 @@ class RecurringExpense implements ExpenseBase {
         end: end != null ? end() : this.end,
         visibleToPartner: visibleToPartner,
         overrides: overrides ?? this.overrides,
+        deleteRequest: deleteRequest != null ? deleteRequest() : this.deleteRequest,
+        updatedBy: updatedBy ?? this.updatedBy,
       );
 
   Map<String, dynamic> toMap() => {
@@ -514,6 +577,8 @@ class RecurringExpense implements ExpenseBase {
         'end': end?.key,
         'visibleToPartner': visibleToPartner,
         'overrides': {for (final e in overrides.entries) e.key.key: e.value},
+        'deleteRequest': deleteRequest?.toMap(),
+        'updatedBy': updatedBy,
       };
 
   factory RecurringExpense.fromMap(String id, Map<String, dynamic> m) =>
@@ -534,6 +599,8 @@ class RecurringExpense implements ExpenseBase {
           for (final e in (m['overrides'] as Map? ?? {}).entries)
             YearMonth.parse(e.key as String): (e.value as num).toInt(),
         },
+        deleteRequest: DeleteRequest.fromMap(m['deleteRequest']),
+        updatedBy: m['updatedBy'] as String?,
       );
 }
 

@@ -137,6 +137,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
           end: r?.end,
           visibleToPartner: _visible,
           overrides: r?.overrides ?? const {},
+          deleteRequest: r?.deleteRequest,
         ),
       );
     } else {
@@ -156,6 +157,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
           firstInstallment:
               _freq == _Frequency.installments ? _firstInstallment : YearMonth.fromDate(_date),
           visibleToPartner: _visible,
+          deleteRequest: _expense?.deleteRequest,
         ),
       );
     }
@@ -163,6 +165,41 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
   }
 
   Future<void> _delete() async {
+    final e = widget.existing!;
+    // Un gasto que pagó la pareja no se borra directo: se le pide a ella.
+    if (s.needsDeleteApproval(e)) {
+      final who = s.nameOf(e.paidBy);
+      if (e.deleteRequest?.by == s.me) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Ya le pediste a $who que lo borre.')));
+        return;
+      }
+      final ask = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('¿Pedir que se borre?'),
+          content: Text('Este gasto lo pagó $who, así que le vamos a pedir que confirme el '
+              'borrado. Hasta que lo acepte, el gasto sigue contando.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true), child: const Text('Pedir borrado')),
+          ],
+        ),
+      );
+      if (ask != true || !mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.pop(context);
+      try {
+        await s.requestDelete(e);
+        messenger.showSnackBar(
+            SnackBar(content: Text('Listo. Le avisamos a $who para que confirme el borrado.')));
+      } catch (_) {
+        messenger.showSnackBar(const SnackBar(
+            content: Text('No se pudo enviar el pedido. Revisá la conexión y probá de nuevo.')));
+      }
+      return;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -177,12 +214,8 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
         ],
       ),
     );
-    if (ok != true) return;
-    if (_recurring != null) {
-      await s.repo.deleteRecurring(s.hid, _recurring!.id);
-    } else {
-      await s.repo.deleteExpense(s.hid, _expense!.id);
-    }
+    if (ok != true || !mounted) return;
+    await guard(context, s.deleteMovement(e));
     if (mounted) Navigator.pop(context);
   }
 
@@ -205,7 +238,11 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
         title: Text(editing ? 'Editar gasto' : 'Nuevo gasto'),
         actions: [
           if (editing)
-            IconButton(icon: const Icon(Icons.delete_outline), tooltip: 'Borrar', onPressed: _delete),
+            IconButton(
+              icon: const Icon(Icons.delete_outline),
+              tooltip: s.needsDeleteApproval(widget.existing!) ? 'Pedir que se borre' : 'Borrar',
+              onPressed: _delete,
+            ),
           Padding(
             padding: const EdgeInsets.only(right: 12, left: 4),
             child: FilledButton(
@@ -221,6 +258,23 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
         child: ContentWidth(child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (widget.existing?.deleteRequest != null) ...[
+              Card(
+                color: Theme.of(context).colorScheme.tertiaryContainer,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+                  child: DeleteRequestNotice(
+                    widget.existing!,
+                    showName: false,
+                    color: Theme.of(context).colorScheme.onTertiaryContainer,
+                    onDone: () {
+                      if (mounted) Navigator.pop(context);
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             SegmentedButton<bool>(
               segments: const [
                 ButtonSegment(value: true, label: Text('Compartido'), icon: Icon(Icons.people_outline)),

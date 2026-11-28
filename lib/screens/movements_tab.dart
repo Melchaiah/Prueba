@@ -301,6 +301,7 @@ class ChargeTile extends StatelessWidget {
       if (!e.isShared && e.paidBy == s.me && !isPublic(e, s.household?.member(s.me))) 'Privado',
       if (c.totalInstallments > 1) 'Cuota ${c.installment}/${c.totalInstallments}',
       if (c.recurring) c.adjusted ? 'Fijo mensual · ajustado' : 'Fijo mensual',
+      if (e.deleteRequest != null) 'Borrado pedido',
     ];
     final myShare = e.isShared ? shareAmounts(c.amount, e.split)[s.me] : null;
     return ListTile(

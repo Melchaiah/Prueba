@@ -399,3 +399,71 @@ String settlementStatusLabel(Settlement x) => switch (x.status) {
       SettlementStatus.rejected => 'No confirmado',
       SettlementStatus.confirmed => 'Confirmado',
     };
+
+/// Monto habitual de un gasto (el total si es en cuotas).
+int movementAmount(ExpenseBase e) => switch (e) {
+      RecurringExpense r => r.amount,
+      Expense x => x.amount,
+      _ => 0,
+    };
+
+/// Pedido de borrado de un gasto, con las acciones de cada parte: quien lo
+/// pagó lo acepta o lo rechaza; quien lo pidió lo puede retirar.
+class DeleteRequestNotice extends StatelessWidget {
+  const DeleteRequestNotice(this.e, {super.key, this.color, this.onDone, this.showName = true});
+  final ExpenseBase e;
+  final Color? color;
+
+  /// Se llama después de responder (por ejemplo, para cerrar el formulario).
+  final VoidCallback? onDone;
+
+  /// Mostrar el nombre del gasto (en el formulario ya se ve arriba).
+  final bool showName;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = HouseholdScope.of(context);
+    final t = Theme.of(context).textTheme;
+    final req = e.deleteRequest!;
+    final mine = req.by == s.me;
+    final what = showName
+        ? '"${e.description}" (${formatMoney(movementAmount(e), e.currency, compact: true)})'
+        : 'este gasto';
+    Future<void> act(Future<void> f) async {
+      await guard(context, f);
+      onDone?.call();
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.delete_outline, size: 20, color: color),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            mine
+                ? 'Pediste borrar $what. Falta que ${s.nameOf(e.paidBy)} lo acepte.'
+                : '${s.nameOf(req.by)} quiere borrar $what. Hasta que respondas, sigue contando.',
+            style: t.bodyMedium?.copyWith(color: color),
+          ),
+        ),
+      ]),
+      Wrap(alignment: WrapAlignment.end, spacing: 8, children: [
+        if (mine)
+          TextButton(
+            onPressed: () => act(s.cancelDeleteRequest(e)),
+            child: const Text('Retirar pedido'),
+          )
+        else ...[
+          TextButton(
+            onPressed: () => act(s.answerDeleteRequest(e, accept: false)),
+            child: const Text('Dejarlo'),
+          ),
+          TextButton(
+            onPressed: () => act(s.answerDeleteRequest(e, accept: true)),
+            child: const Text('Borrarlo'),
+          ),
+        ],
+      ]),
+    ]);
+  }
+}

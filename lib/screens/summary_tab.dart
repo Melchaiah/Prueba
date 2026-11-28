@@ -35,6 +35,8 @@ class SummaryTab extends StatelessWidget {
                 if (s.household?.wipe != null) WipeBanner(s),
                 if (s.settlementsToConfirm.isNotEmpty || s.mySettlementsWaiting.isNotEmpty)
                   _SettlementsInbox(s),
+                if (s.deleteRequestsToAnswer.isNotEmpty || s.myDeleteRequests.isNotEmpty)
+                  _DeleteRequestsInbox(s),
                 _BalanceCard(s),
                 for (final c in used)
                   if (c == s.mainCurrency || summary.income.containsKey(c))
@@ -258,6 +260,33 @@ class _SettlementsInbox extends StatelessWidget {
                 child: const Text('Volver a enviar'),
               ),
           ]),
+        ],
+      ],
+    );
+  }
+}
+
+/// Pedidos para borrar gastos que pagó la otra persona.
+class _DeleteRequestsInbox extends StatelessWidget {
+  const _DeleteRequestsInbox(this.s);
+  final HouseholdState s;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final on = scheme.onTertiaryContainer;
+    return SectionCard(
+      color: scheme.tertiaryContainer,
+      children: [
+        Row(children: [
+          Icon(Icons.delete_sweep_outlined, color: on),
+          const SizedBox(width: 12),
+          Expanded(child: Text('Pedidos para borrar', style: t.titleMedium?.copyWith(color: on))),
+        ]),
+        for (final e in [...s.deleteRequestsToAnswer, ...s.myDeleteRequests]) ...[
+          const SizedBox(height: 12),
+          DeleteRequestNotice(e, color: on),
         ],
       ],
     );

@@ -19,8 +19,11 @@ y ven todo sincronizado en tiempo real.
 - **Pagos confirmados por los dos**: al tocar "Saldar" el pago queda pendiente hasta que
   la otra persona lo confirma desde su celular (o lo rechaza). Mientras tanto no cuenta
   para el saldo. Las reglas de Firestore no dejan que uno se confirme su propio pago.
+- **Borrar gastos de la pareja con su permiso**: un gasto que pagó la otra persona no se
+  borra directo; se le pide y ella lo acepta o lo deja. Las reglas de Firestore solo
+  dejan borrar un gasto a quien lo pagó. Si la pareja modifica un gasto, llega un aviso.
 - **Avisos en el celular** (gratis, sin servidor): pagos para confirmar, pagos confirmados
-  o rechazados, gastos nuevos de la pareja, presupuestos al 80% o pasados y pedidos de
+  o rechazados, gastos nuevos o modificados por la pareja, pedidos de borrado, presupuestos al 80% o pasados y pedidos de
   borrado. Llegan con la app abierta o en segundo plano; se pueden apagar en Ajustes.
 - **Ingresos** de cada uno por mes y una **tabla del mes** con ingresos, gastos y cuánto
   **le queda** a cada uno, más el total de los dos y el % del ingreso que se gastó.

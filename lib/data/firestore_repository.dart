@@ -303,7 +303,9 @@ class FirestoreRepository implements Repository {
   @override
   Future<void> saveExpense(String hid, Expense e) async {
     final owner = await _owner(hid, e.paidBy);
-    await _col(hid, 'expenses').doc(e.id).set({...e.toMap(), 'public': isPublic(e, owner)});
+    await _col(hid, 'expenses')
+        .doc(e.id)
+        .set({...e.toMap(), 'updatedBy': _uid, 'public': isPublic(e, owner)});
   }
 
   @override
@@ -312,7 +314,17 @@ class FirestoreRepository implements Repository {
   @override
   Future<void> saveRecurring(String hid, RecurringExpense r) async {
     final owner = await _owner(hid, r.paidBy);
-    await _col(hid, 'recurring').doc(r.id).set({...r.toMap(), 'public': isPublic(r, owner)});
+    await _col(hid, 'recurring')
+        .doc(r.id)
+        .set({...r.toMap(), 'updatedBy': _uid, 'public': isPublic(r, owner)});
+  }
+
+  @override
+  Future<void> setDeleteRequest(String hid, ExpenseBase e, DeleteRequest? request) async {
+    final col = e is RecurringExpense ? 'recurring' : 'expenses';
+    await _col(hid, col)
+        .doc(e.id)
+        .update({'deleteRequest': request?.toMap() ?? FieldValue.delete()});
   }
 
   @override

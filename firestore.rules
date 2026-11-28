@@ -96,10 +96,16 @@ service cloud.firestore {
           || resource.data.public == true
           || resource.data.paidBy == request.auth.uid);
 
+        // Un gasto lo borra solo quien lo pagó. La pareja puede pedir el
+        // borrado (campo deleteRequest) y quien lo pagó lo acepta borrándolo.
+        // Sin pareja, o con un borrado de datos aceptado por los dos, se
+        // puede borrar todo.
         allow delete: if isMember(hid) && col != 'settlements' && (
           !isExpenseCol()
-          || resource.data.isShared == true
-          || resource.data.paidBy == request.auth.uid);
+          || resource.data.paidBy == request.auth.uid
+          || household(hid).memberIds.size() == 1
+          || ('wipe' in household(hid)
+              && household(hid).wipe.approvedBy != null));
       }
 
       // Pagos entre ustedes: uno lo registra y el otro lo confirma. Mientras

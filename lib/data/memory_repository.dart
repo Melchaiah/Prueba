@@ -239,11 +239,24 @@ class MemoryRepository implements Repository {
   }
 
   @override
-  Future<void> saveExpense(String hid, Expense e) => _put(_expenses, hid, e.id, e);
+  Future<void> saveExpense(String hid, Expense e) =>
+      _put(_expenses, hid, e.id, e.copyWith(updatedBy: _user!.id));
   @override
   Future<void> deleteExpense(String hid, String id) => _del(_expenses, hid, id);
   @override
-  Future<void> saveRecurring(String hid, RecurringExpense r) => _put(_recurring, hid, r.id, r);
+  Future<void> saveRecurring(String hid, RecurringExpense r) =>
+      _put(_recurring, hid, r.id, r.copyWith(updatedBy: _user!.id));
+  @override
+  Future<void> setDeleteRequest(String hid, ExpenseBase e, DeleteRequest? request) async {
+    switch (e) {
+      case Expense():
+        final cur = _expenses[hid]?[e.id] ?? (throw StateError('El gasto ya no existe'));
+        await _put(_expenses, hid, e.id, cur.copyWith(deleteRequest: () => request));
+      case RecurringExpense():
+        final cur = _recurring[hid]?[e.id] ?? (throw StateError('El gasto ya no existe'));
+        await _put(_recurring, hid, e.id, cur.copyWith(deleteRequest: () => request));
+    }
+  }
   @override
   Future<void> deleteRecurring(String hid, String id) => _del(_recurring, hid, id);
   @override
