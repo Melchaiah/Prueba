@@ -70,6 +70,10 @@ abstract class Repository {
   Future<void> saveIncome(String householdId, Income i);
   Future<void> deleteIncome(String householdId, String id);
   Future<void> saveSettlement(String householdId, Settlement s);
+  Future<void> deleteSettlement(String householdId, String id);
+
+  /// Confirma, rechaza o vuelve a enviar un pago (solo cambia el estado).
+  Future<void> setSettlementStatus(String householdId, String id, SettlementStatus status);
   Future<void> saveBudget(String householdId, Budget b);
   Future<void> deleteBudget(String householdId, String id);
 

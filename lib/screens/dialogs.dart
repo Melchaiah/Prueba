@@ -90,6 +90,14 @@ Future<void> showSettlementDialog(BuildContext context, Debt debt, Currency curr
           Text('${s.nameOf(debt.from)} le paga a ${s.nameOf(debt.to)}'),
           const SizedBox(height: 12),
           AmountField(controller: amount, currency: currency),
+          if (s.partner != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              '${s.partner!.name} lo va a tener que confirmar desde su celular. '
+              'Hasta entonces no cuenta para el saldo.',
+              style: Theme.of(ctx).textTheme.bodySmall,
+            ),
+          ],
         ]),
       ),
       actions: [
@@ -97,18 +105,21 @@ Future<void> showSettlementDialog(BuildContext context, Debt debt, Currency curr
         FilledButton(
           onPressed: () {
             if (!form.currentState!.validate()) return;
-            s.repo.saveSettlement(
-              s.hid,
-              Settlement(
-                id: s.repo.newId(),
-                from: debt.from,
-                to: debt.to,
-                amount: parseMoney(amount.text)!,
-                currency: currency,
-                date: DateTime.now(),
-              ),
-            );
+            final messenger = ScaffoldMessenger.of(context);
+            final partner = s.partner;
             Navigator.pop(ctx);
+            s.registerSettlement(debt, parseMoney(amount.text)!, currency).then(
+              (_) {
+                if (partner != null) {
+                  messenger.showSnackBar(SnackBar(
+                      content: Text('Listo. Falta que ${partner.name} confirme el pago.')));
+                }
+              },
+              onError: (_) {
+                messenger.showSnackBar(const SnackBar(
+                    content: Text('No se pudo guardar el pago. Revisá la conexión y probá de nuevo.')));
+              },
+            );
           },
           child: const Text('Registrar'),
         ),
@@ -300,3 +311,91 @@ Future<String?> showCategoryDialog(BuildContext context) async {
           s.hid, [...?s.household?.customCategories, created]));
   return created;
 }
+
+/// Opciones sobre un pago entre ustedes: confirmar, rechazar, cancelar o
+/// volver a enviar, según quién lo registró y en qué estado está.
+Future<void> showSettlementActions(BuildContext context, Settlement x) {
+  final s = HouseholdScope.of(context);
+  final amount = formatMoney(x.amount, x.currency);
+  final mine = x.createdBy == s.me;
+  final other = s.nameOf(x.from == s.me ? x.to : x.from);
+  final actions = <Widget>[];
+  String text;
+  if (x.isConfirmed) {
+    text = x.createdBy == null
+        ? 'Pago registrado el ${formatDate(x.date)}.'
+        : 'Pago confirmado. Lo registró ${s.nameOf(x.createdBy!)} el ${formatDate(x.date)}.';
+  } else if (x.isPending && !mine) {
+    text = s.settlementQuestion(x);
+    actions.addAll([
+      TextButton(
+        onPressed: () {
+          Navigator.pop(context);
+          guard(context, s.answerSettlement(x, confirmed: false));
+        },
+        child: const Text('No'),
+      ),
+      FilledButton(
+        onPressed: () {
+          Navigator.pop(context);
+          guard(context, s.answerSettlement(x, confirmed: true));
+        },
+        child: const Text('Confirmar'),
+      ),
+    ]);
+  } else if (x.isPending) {
+    text = 'Esperando que $other confirme el pago de $amount.';
+    actions.add(TextButton(
+      onPressed: () {
+        Navigator.pop(context);
+        guard(context, s.cancelSettlement(x));
+      },
+      child: const Text('Cancelar el pago'),
+    ));
+  } else {
+    text = mine
+        ? '$other no confirmó el pago de $amount. Si fue un error, podés volver a enviarlo.'
+        : 'No confirmaste este pago de $amount.';
+    if (mine) {
+      actions.addAll([
+        TextButton(
+          onPressed: () {
+            Navigator.pop(context);
+            guard(context, s.cancelSettlement(x));
+          },
+          child: const Text('Borrar'),
+        ),
+        FilledButton(
+          onPressed: () {
+            Navigator.pop(context);
+            guard(context, s.resendSettlement(x));
+          },
+          child: const Text('Volver a enviar'),
+        ),
+      ]);
+    }
+  }
+  return showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('${s.nameOf(x.from)} le pagó a ${s.nameOf(x.to)}'),
+      content: Text(text),
+      actions: [
+        if (actions.isEmpty)
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar'))
+        else ...[
+          if (x.isPending && !mine)
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Después')),
+          ...actions,
+        ],
+      ],
+    ),
+  );
+}
+
+/// Estado de un pago en pocas palabras, para las listas.
+String settlementStatusLabel(Settlement x) => switch (x.status) {
+      SettlementStatus.pending => 'Esperando confirmación',
+      SettlementStatus.rejected => 'No confirmado',
+      SettlementStatus.confirmed => 'Confirmado',
+    };

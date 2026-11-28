@@ -191,11 +191,20 @@ class MovementsTab extends StatelessWidget {
                         radius: 22,
                         backgroundColor: scheme.secondaryContainer,
                         foregroundColor: scheme.onSecondaryContainer,
-                        child: const Icon(Icons.handshake_outlined, size: 22),
+                        child: Icon(
+                            x.isPending
+                                ? Icons.hourglass_top
+                                : x.isRejected
+                                    ? Icons.block
+                                    : Icons.handshake_outlined,
+                            size: 22),
                       ),
                       title: Text('${s.nameOf(x.from)} le pagó a ${s.nameOf(x.to)}'),
-                      subtitle: Text(formatDate(x.date)),
+                      subtitle: Text(x.createdBy == null
+                          ? formatDate(x.date)
+                          : '${formatDate(x.date)} · ${settlementStatusLabel(x)}'),
                       trailing: TrailingAmount(formatMoney(x.amount, x.currency)),
+                      onTap: () => showSettlementActions(context, x),
                     ),
                 ],
               ],

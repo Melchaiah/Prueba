@@ -35,13 +35,16 @@ class SettingsTab extends StatelessWidget {
         if (scope.demo)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: SectionCard(color: scheme.tertiaryContainer, children: [
-              Text(
-                'Modo demo: los datos son de ejemplo y se pierden al cerrar. '
-                'Con el botón de arriba podés ver la app como tu pareja.',
-                style: TextStyle(color: scheme.onTertiaryContainer),
-              ),
-            ]),
+            child: SectionCard(
+              color: scheme.tertiaryContainer,
+              children: [
+                Text(
+                  'Modo demo: los datos son de ejemplo y se pierden al cerrar. '
+                  'Con el botón de arriba podés ver la app como tu pareja.',
+                  style: TextStyle(color: scheme.onTertiaryContainer),
+                ),
+              ],
+            ),
           ),
         if (h.wipe != null)
           Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: WipeBanner(s)),
@@ -51,8 +54,9 @@ class SettingsTab extends StatelessWidget {
         ListTile(
           leading: const Icon(Icons.home_outlined),
           title: Text(h.name),
-          subtitle:
-              Text(h.members.map((m) => m.id == s.me ? '${m.name} (vos)' : m.name).join(' y ')),
+          subtitle: Text(
+            h.members.map((m) => m.id == s.me ? '${m.name} (vos)' : m.name).join(' y '),
+          ),
         ),
         if (partner == null && h.inviteCode != null)
           ListTile(
@@ -82,14 +86,16 @@ class SettingsTab extends StatelessWidget {
           subtitle: const Text('Para llevar por separado los gastos de otra casa o grupo'),
           onTap: () {
             if (user.households.length >= s.entitlements.maxHouseholds) {
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                  content: Text(
-                      'Llegaste al máximo de ${s.entitlements.maxHouseholds} hogares.')));
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('Llegaste al máximo de ${s.entitlements.maxHouseholds} hogares.'),
+                ),
+              );
               return;
             }
-            Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => HouseholdSetupScreen(user: user, pushed: true),
-            ));
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => HouseholdSetupScreen(user: user, pushed: true)),
+            );
           },
         ),
 
@@ -171,8 +177,10 @@ class SettingsTab extends StatelessWidget {
             ],
             onChanged: (c) {
               if (c == null || c == s.mainCurrency) return;
-              guard(context,
-                  s.repo.setCurrencies(s.hid, [c, ...s.currencies.where((x) => x != c)]));
+              guard(
+                context,
+                s.repo.setCurrencies(s.hid, [c, ...s.currencies.where((x) => x != c)]),
+              );
             },
           ),
         ),
@@ -211,6 +219,43 @@ class SettingsTab extends StatelessWidget {
           onChanged: (v) => savePrefs(prefs.copyWith(showDecimals: v)),
         ),
 
+        // ---------------------------------------------------------- Avisos
+        const SectionHeader('Avisos'),
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+          leading: const Icon(Icons.handshake_outlined),
+          title: const Text('Pagos para confirmar'),
+          subtitle: Text(
+            partner == null
+                ? 'Cuando tu pareja registre un pago, te avisamos para que lo confirmes.'
+                : 'Siempre te avisamos cuando ${partner.name} registra un pago, para que lo confirmes.',
+          ),
+        ),
+        SwitchListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+          secondary: const Icon(Icons.receipt_long_outlined),
+          title: Text('Gastos nuevos de ${partner?.name ?? 'tu pareja'}'),
+          subtitle: const Text('Cuando carga un gasto compartido.'),
+          value: prefs.notifyExpenses,
+          onChanged: (v) => savePrefs(prefs.copyWith(notifyExpenses: v)),
+        ),
+        SwitchListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+          secondary: const Icon(Icons.speed_outlined),
+          title: const Text('Presupuestos'),
+          subtitle: const Text('Cuando una categoría llega al 80% del tope o se pasa.'),
+          value: prefs.notifyBudgets,
+          onChanged: (v) => savePrefs(prefs.copyWith(notifyBudgets: v)),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+          child: Text(
+            'Los avisos llegan mientras la app está abierta o en segundo plano. '
+            'Si el celular la cierra del todo, lo pendiente aparece al abrirla.',
+            style: t.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+        ),
+
         // ------------------------------------------------------ Categorías
         SectionHeader(
           'Categorías propias',
@@ -225,7 +270,8 @@ class SettingsTab extends StatelessWidget {
           child: h.customCategories.isEmpty
               ? Text(
                   'Además de las que trae la app (Supermercado, Servicios…), pueden sumar las suyas.',
-                  style: t.bodyMedium?.copyWith(color: scheme.onSurfaceVariant))
+                  style: t.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                )
               : Wrap(
                   spacing: 8,
                   children: [
@@ -247,8 +293,10 @@ class SettingsTab extends StatelessWidget {
         if (h.customCategories.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-            child: Text('Si quitan una, los gastos ya cargados la conservan.',
-                style: t.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+            child: Text(
+              'Si quitan una, los gastos ya cargados la conservan.',
+              style: t.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
           ),
 
         // ------------------------------------------------------- Cotización
@@ -261,10 +309,11 @@ class SettingsTab extends StatelessWidget {
               initialValue: s.fx.source,
               isExpanded: true,
               decoration: InputDecoration(
-                  labelText: 'Qué dólar usar', helperText: s.fx.source.description),
+                labelText: 'Qué dólar usar',
+                helperText: s.fx.source.description,
+              ),
               items: [
-                for (final x in FxSource.values)
-                  DropdownMenuItem(value: x, child: Text(x.label)),
+                for (final x in FxSource.values) DropdownMenuItem(value: x, child: Text(x.label)),
               ],
               onChanged: (x) {
                 if (x == null || x == s.fx.source) return;
@@ -276,23 +325,27 @@ class SettingsTab extends StatelessWidget {
             ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 20),
               title: const Text('Valor del dólar'),
-              subtitle: Text(s.fx.manual > 0
-                  ? formatMoney(s.fx.manual, Currency.ars)
-                  : 'Tocá para cargarlo'),
+              subtitle: Text(
+                s.fx.manual > 0 ? formatMoney(s.fx.manual, Currency.ars) : 'Tocá para cargarlo',
+              ),
               trailing: const Icon(Icons.edit_outlined),
               onTap: () => _editManualRate(context, s),
             )
           else
             ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-              title: Text(s.usdQuote != null
-                  ? formatMoney(s.usdQuote!.rate, Currency.ars)
-                  : s.fxLoading
-                      ? 'Consultando…'
-                      : 'No se pudo consultar'),
-              subtitle: Text(s.usdQuote?.date != null
-                  ? 'Actualizado el ${formatDate(s.usdQuote!.date!)} · se consulta al abrir la app'
-                  : 'Revisá la conexión y tocá actualizar'),
+              title: Text(
+                s.usdQuote != null
+                    ? formatMoney(s.usdQuote!.rate, Currency.ars)
+                    : s.fxLoading
+                    ? 'Consultando…'
+                    : 'No se pudo consultar',
+              ),
+              subtitle: Text(
+                s.usdQuote?.date != null
+                    ? 'Actualizado el ${formatDate(s.usdQuote!.date!)} · se consulta al abrir la app'
+                    : 'Revisá la conexión y tocá actualizar',
+              ),
               trailing: IconButton(
                 icon: const Icon(Icons.refresh),
                 tooltip: 'Actualizar cotización',
@@ -322,14 +375,16 @@ class SettingsTab extends StatelessWidget {
         RadioGroup<PrivacyMode>(
           groupValue: me?.privacy ?? PrivacyMode.allVisible,
           onChanged: (v) => guard(context, s.repo.setPrivacy(s.hid, v!)),
-          child: Column(children: [
-            for (final mode in PrivacyMode.values)
-              RadioListTile<PrivacyMode>(
-                value: mode,
-                title: Text(mode.title),
-                subtitle: Text(mode.description),
-              ),
-          ]),
+          child: Column(
+            children: [
+              for (final mode in PrivacyMode.values)
+                RadioListTile<PrivacyMode>(
+                  value: mode,
+                  title: Text(mode.title),
+                  subtitle: Text(mode.description),
+                ),
+            ],
+          ),
         ),
         if (partner != null)
           ListTile(
@@ -355,9 +410,11 @@ class SettingsTab extends StatelessWidget {
         ListTile(
           leading: Icon(Icons.delete_sweep_outlined, color: scheme.error),
           title: const Text('Borrar datos y empezar de cero'),
-          subtitle: Text(partner == null
-              ? 'Útil si estuviste probando la app.'
-              : 'Útil si estuvieron probando la app. ${partner.name} lo tiene que aceptar.'),
+          subtitle: Text(
+            partner == null
+                ? 'Útil si estuviste probando la app.'
+                : 'Útil si estuvieron probando la app. ${partner.name} lo tiene que aceptar.',
+          ),
           enabled: h.wipe == null,
           onTap: () => _confirmWipe(context, s),
         ),
@@ -377,8 +434,7 @@ class SettingsTab extends StatelessWidget {
 
 Future<void> _editManualRate(BuildContext context, HouseholdState s) {
   final form = GlobalKey<FormState>();
-  final amount =
-      TextEditingController(text: s.fx.manual > 0 ? moneyToInput(s.fx.manual) : '');
+  final amount = TextEditingController(text: s.fx.manual > 0 ? moneyToInput(s.fx.manual) : '');
   return showDialog(
     context: context,
     builder: (ctx) => AlertDialog(
@@ -386,10 +442,11 @@ Future<void> _editManualRate(BuildContext context, HouseholdState s) {
       content: Form(
         key: form,
         child: AmountField(
-            controller: amount,
-            currency: Currency.ars,
-            label: 'Pesos por cada dólar',
-            autofocus: true),
+          controller: amount,
+          currency: Currency.ars,
+          label: 'Pesos por cada dólar',
+          autofocus: true,
+        ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
@@ -398,9 +455,12 @@ Future<void> _editManualRate(BuildContext context, HouseholdState s) {
             if (!form.currentState!.validate()) return;
             Navigator.pop(ctx);
             guard(
-                context,
-                s.repo.setFx(s.hid,
-                    FxSettings(source: FxSource.manual, manual: parseMoney(amount.text)!)));
+              context,
+              s.repo.setFx(
+                s.hid,
+                FxSettings(source: FxSource.manual, manual: parseMoney(amount.text)!),
+              ),
+            );
           },
           child: const Text('Guardar'),
         ),
@@ -419,34 +479,42 @@ Future<void> _confirmWipe(BuildContext context, HouseholdState s) async {
         icon: Icon(Icons.delete_sweep_outlined, color: Theme.of(ctx).colorScheme.error),
         title: const Text('Borrar datos del hogar'),
         content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            RadioGroup<WipeScope>(
-              groupValue: scope,
-              onChanged: (v) => setState(() => scope = v!),
-              child: const Column(children: [
-                RadioListTile<WipeScope>(
-                  contentPadding: EdgeInsets.zero,
-                  value: WipeScope.movements,
-                  title: Text('Solo movimientos'),
-                  subtitle: Text(
-                      'Gastos, cuotas, ingresos y pagos. Quedan los gastos fijos y los presupuestos.'),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RadioGroup<WipeScope>(
+                groupValue: scope,
+                onChanged: (v) => setState(() => scope = v!),
+                child: const Column(
+                  children: [
+                    RadioListTile<WipeScope>(
+                      contentPadding: EdgeInsets.zero,
+                      value: WipeScope.movements,
+                      title: Text('Solo movimientos'),
+                      subtitle: Text(
+                        'Gastos, cuotas, ingresos y pagos. Quedan los gastos fijos y los presupuestos.',
+                      ),
+                    ),
+                    RadioListTile<WipeScope>(
+                      contentPadding: EdgeInsets.zero,
+                      value: WipeScope.all,
+                      title: Text('Todo'),
+                      subtitle: Text(
+                        'También los gastos fijos, los presupuestos y las metas de ahorro.',
+                      ),
+                    ),
+                  ],
                 ),
-                RadioListTile<WipeScope>(
-                  contentPadding: EdgeInsets.zero,
-                  value: WipeScope.all,
-                  title: Text('Todo'),
-                  subtitle: Text('También los gastos fijos, los presupuestos y las metas de ahorro.'),
-                ),
-              ]),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              partner == null
-                  ? 'Se borra ahora y no se puede deshacer.'
-                  : 'No se borra nada hasta que ${partner.name} lo acepte desde su celular. '
-                      'Después no se puede deshacer.',
-            ),
-          ]),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                partner == null
+                    ? 'Se borra ahora y no se puede deshacer.'
+                    : 'No se borra nada hasta que ${partner.name} lo acepte desde su celular. '
+                          'Después no se puede deshacer.',
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
@@ -467,15 +535,23 @@ Future<void> _confirmWipe(BuildContext context, HouseholdState s) async {
     await s.requestWipe(scope);
   } catch (_) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('No se pudo enviar el pedido. Revisá la conexión y probá de nuevo.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No se pudo enviar el pedido. Revisá la conexión y probá de nuevo.'),
+        ),
+      );
     }
     return;
   }
   if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(partner == null
-            ? 'Datos borrados.'
-            : 'Pedido enviado. Falta que ${partner.name} lo acepte.')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          partner == null
+              ? 'Datos borrados.'
+              : 'Pedido enviado. Falta que ${partner.name} lo acepte.',
+        ),
+      ),
+    );
   }
 }

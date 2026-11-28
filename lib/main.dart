@@ -11,6 +11,7 @@ import 'models/models.dart';
 import 'screens/auth_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/household_setup_screen.dart';
+import 'services/notifier.dart';
 import 'theme.dart';
 
 /// `flutter run --dart-define=DEMO=true` fuerza el modo demo.
@@ -28,13 +29,22 @@ Future<void> main() async {
     }
   }
   final Repository repo = demo ? MemoryRepository(withDemoData: true) : FirestoreRepository();
-  runApp(GastosApp(repo: repo, demo: demo));
+  Notifier? notifier;
+  if (!demo) {
+    final local = LocalNotifier();
+    await local.init();
+    notifier = local;
+  }
+  runApp(GastosApp(repo: repo, demo: demo, notifier: notifier));
 }
 
 class GastosApp extends StatefulWidget {
-  const GastosApp({super.key, required this.repo, this.demo = false});
+  const GastosApp({super.key, required this.repo, this.demo = false, this.notifier});
   final Repository repo;
   final bool demo;
+
+  /// Avisos del sistema; sin él (demo y tests) no se muestran.
+  final Notifier? notifier;
 
   @override
   State<GastosApp> createState() => _GastosAppState();
@@ -56,7 +66,7 @@ class _GastosAppState extends State<GastosApp> {
       return s..updateUser(user);
     }
     s?.dispose();
-    return _state = HouseholdState(widget.repo, user);
+    return _state = HouseholdState(widget.repo, user, notifier: widget.notifier);
   }
 
   @override

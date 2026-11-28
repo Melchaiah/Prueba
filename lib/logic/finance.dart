@@ -156,6 +156,8 @@ Map<Currency, Map<String, int>> computeBalances({
     });
   }
   for (final s in settlements) {
+    // Un pago sin confirmar (o rechazado) todavía no salda nada.
+    if (!s.isConfirmed) continue;
     final net = forCurrency(s.currency);
     net[s.from] = (net[s.from] ?? 0) + s.amount;
     net[s.to] = (net[s.to] ?? 0) - s.amount;

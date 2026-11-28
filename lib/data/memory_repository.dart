@@ -253,6 +253,14 @@ class MemoryRepository implements Repository {
   @override
   Future<void> saveSettlement(String hid, Settlement s) => _put(_settlements, hid, s.id, s);
   @override
+  Future<void> setSettlementStatus(String hid, String id, SettlementStatus status) async {
+    final x = _settlements[hid]?[id];
+    if (x == null) throw StateError('El pago ya no existe');
+    await _put(_settlements, hid, id, x.withStatus(status));
+  }
+  @override
+  Future<void> deleteSettlement(String hid, String id) => _del(_settlements, hid, id);
+  @override
   Future<void> saveBudget(String hid, Budget b) => _put(_budgets, hid, b.id, b);
   @override
   Future<void> deleteBudget(String hid, String id) => _del(_budgets, hid, id);
@@ -307,6 +315,10 @@ class MemoryRepository implements Repository {
         Contribution(memberId: b, amount: 40000000, date: today.subtract(const Duration(days: 33))),
         Contribution(memberId: a, amount: 30000000, date: today.subtract(const Duration(days: 4))),
       ]),
+    };
+    // Juan avisó que le pagó a Ana; falta que ella lo confirme.
+    _settlements[hid] = {
+      'x1': Settlement(id: 'x1', from: b, to: a, amount: 5000000, currency: Currency.ars, date: today, createdBy: b, status: SettlementStatus.pending),
     };
     _budgets[hid] = {
       'b1': const Budget(id: 'b1', category: 'Supermercado', limit: 40000000, currency: Currency.ars),

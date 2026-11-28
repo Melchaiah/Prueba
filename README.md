@@ -16,7 +16,14 @@ y ven todo sincronizado en tiempo real.
 - **Reparto elegido en cada gasto**: 50/50, según ingresos del mes (ej. 60/40),
   todo de uno, o un porcentaje personalizado.
 - **Saldo "quién le debe a quién"**, separado por moneda, y registro de pagos para saldar.
-- **Ingresos** de cada uno por mes, y cuánto **le queda** a cada uno después de sus gastos.
+- **Pagos confirmados por los dos**: al tocar "Saldar" el pago queda pendiente hasta que
+  la otra persona lo confirma desde su celular (o lo rechaza). Mientras tanto no cuenta
+  para el saldo. Las reglas de Firestore no dejan que uno se confirme su propio pago.
+- **Avisos en el celular** (gratis, sin servidor): pagos para confirmar, pagos confirmados
+  o rechazados, gastos nuevos de la pareja, presupuestos al 80% o pasados y pedidos de
+  borrado. Llegan con la app abierta o en segundo plano; se pueden apagar en Ajustes.
+- **Ingresos** de cada uno por mes y una **tabla del mes** con ingresos, gastos y cuánto
+  **le queda** a cada uno, más el total de los dos y el % del ingreso que se gastó.
 - **Gastos fijos mensuales** (alquiler, servicios, suscripciones) que se repiten solos.
   El monto se puede **ajustar para un mes puntual** (la luz que varía) o marcar
   que ese mes no se paga, sin tocar los demás meses.
@@ -118,8 +125,13 @@ Hoy todo es gratis, pero la base ya está:
 
 ## Ideas para próximas versiones
 
-- Notificaciones cuando la pareja carga un gasto o se pasa un presupuesto.
-- Exportar a Excel.
+- Avisos con la app cerrada (requiere Firebase Cloud Messaging + Cloud Functions, que
+  piden el plan Blaze de Firebase; dentro del uso gratuito no se cobra, pero exige tarjeta).
+- Recordatorio unos días antes de que venza un gasto fijo.
+- Exportar a Excel o PDF el resumen del mes.
 - Adjuntar foto del ticket.
+- Buscador de movimientos por texto.
+- Widget en la pantalla de inicio con el saldo entre ustedes.
 - Colores tomados del fondo de pantalla del celular (Material You).
+- Elegir otro nombre en vez de "hogar" (por ejemplo, "grupo").
 - Versión iPhone (el código ya es compatible; falta configurar Firebase para iOS).

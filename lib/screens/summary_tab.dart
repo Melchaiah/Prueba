@@ -33,6 +33,8 @@ class SummaryTab extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
               children: [
                 if (s.household?.wipe != null) WipeBanner(s),
+                if (s.settlementsToConfirm.isNotEmpty || s.mySettlementsWaiting.isNotEmpty)
+                  _SettlementsInbox(s),
                 _BalanceCard(s),
                 for (final c in used)
                   if (c == s.mainCurrency || summary.income.containsKey(c))
@@ -169,6 +171,22 @@ class _BalanceCard extends StatelessWidget {
                 ),
               ]),
             ),
+        for (final x in s.settlements)
+          if (x.isPending)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(children: [
+                Icon(Icons.hourglass_top, size: 16, color: on),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Pago de ${formatMoney(x.amount, x.currency, compact: true)} sin confirmar: '
+                    'todavía no cuenta.',
+                    style: t.bodySmall?.copyWith(color: on),
+                  ),
+                ),
+              ]),
+            ),
         const SizedBox(height: 4),
         Text('Cuenta cuotas y gastos fijos hasta hoy.',
             style: t.bodySmall?.copyWith(color: on.withValues(alpha: 0.8))),
@@ -177,7 +195,77 @@ class _BalanceCard extends StatelessWidget {
   }
 }
 
-/// Ingresos, gastos y lo que le queda a cada uno en el mes.
+/// Pagos entre ustedes que esperan una respuesta: los que tengo que
+/// confirmar y los que registré yo y todavía no se confirmaron.
+class _SettlementsInbox extends StatelessWidget {
+  const _SettlementsInbox(this.s);
+  final HouseholdState s;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final on = scheme.onTertiaryContainer;
+    final partner = s.partner?.name ?? 'Tu pareja';
+    return SectionCard(
+      color: scheme.tertiaryContainer,
+      children: [
+        Row(children: [
+          Icon(Icons.notifications_active_outlined, color: on),
+          const SizedBox(width: 12),
+          Expanded(child: Text('Pagos entre ustedes', style: t.titleMedium?.copyWith(color: on))),
+        ]),
+        for (final x in s.settlementsToConfirm) ...[
+          const SizedBox(height: 12),
+          Text(s.settlementQuestion(x), style: t.bodyLarge?.copyWith(color: on)),
+          Text('Registrado el ${formatDate(x.date)}. Hasta que lo confirmes no cuenta para el saldo.',
+              style: t.bodySmall?.copyWith(color: on)),
+          const SizedBox(height: 8),
+          Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 4, children: [
+            TextButton(
+              onPressed: () => guard(context, s.answerSettlement(x, confirmed: false)),
+              child: Text(x.createdBy == x.from ? 'No lo recibí' : 'No es correcto'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.check),
+              label: Text(x.createdBy == x.from ? 'Sí, lo recibí' : 'Confirmar'),
+              onPressed: () => guard(context, s.answerSettlement(x, confirmed: true)),
+            ),
+          ]),
+        ],
+        for (final x in s.mySettlementsWaiting) ...[
+          const SizedBox(height: 12),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(x.isRejected ? Icons.block : Icons.hourglass_top, size: 20, color: on),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                x.isRejected
+                    ? '$partner no confirmó el pago de ${formatMoney(x.amount, x.currency, compact: true)}.'
+                    : 'Esperando que $partner confirme el pago de ${formatMoney(x.amount, x.currency, compact: true)}.',
+                style: t.bodyMedium?.copyWith(color: on),
+              ),
+            ),
+          ]),
+          Wrap(alignment: WrapAlignment.end, spacing: 8, children: [
+            TextButton(
+              onPressed: () => guard(context, s.cancelSettlement(x)),
+              child: Text(x.isRejected ? 'Borrar' : 'Cancelar'),
+            ),
+            if (x.isRejected)
+              TextButton(
+                onPressed: () => guard(context, s.resendSettlement(x)),
+                child: const Text('Volver a enviar'),
+              ),
+          ]),
+        ],
+      ],
+    );
+  }
+}
+
+/// Ingresos, gastos y lo que le queda a cada uno en el mes, como una tabla:
+/// una columna por persona y, con pareja, una de total.
 class _PeopleCard extends StatelessWidget {
   const _PeopleCard(this.s, this.summary, this.c);
   final HouseholdState s;
@@ -194,24 +282,61 @@ class _PeopleCard extends StatelessWidget {
     final hasIncome = income.values.any((v) => v > 0);
     final split = s.proportional(c);
     final ids = s.memberIds;
+    final withTotal = ids.length > 1;
 
-    Widget cell(String text, {TextStyle? style, bool end = true}) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: end ? Alignment.centerRight : Alignment.centerLeft,
-            child: Text(text, style: style),
-          ),
+    int inc(String id) => income[id] ?? 0;
+    int spent(String id) => (share[id] ?? 0) + (personal[id] ?? 0);
+    int left(String id) => inc(id) - spent(id);
+    int sum(int Function(String) f) => ids.fold(0, (a, id) => a + f(id));
+    // El símbolo de la moneda va una sola vez, en el encabezado, para que
+    // los números entren en la pantalla del celular.
+    String money(int v) => formatMoney(v, c, compact: true)
+        .replaceFirst('${c.symbol} ', '')
+        .replaceFirst(c.symbol, '');
+    String pct(int part, int whole) =>
+        whole <= 0 ? '—' : formatPercent((part * 100 / whole).roundToDouble());
+
+    // Se achican solo si no entran (las etiquetas largas van en dos líneas).
+    Widget cell(String text, {TextStyle? style, bool end = true, Color? color}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+          child: end
+              ? FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(text, style: (style ?? t.bodyMedium)?.copyWith(color: color)),
+                )
+              : FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(text, style: (style ?? t.bodyMedium)?.copyWith(color: color)),
+                ),
         );
 
-    TableRow row(String label, int Function(String id) value, {bool bold = false}) => TableRow(
-          children: [
-            cell(label, end: false, style: bold ? t.titleSmall : t.bodyMedium),
-            for (final id in ids)
-              cell(formatMoney(value(id), c, compact: true),
-                  style: bold ? t.titleSmall : t.bodyMedium),
-          ],
-        );
+    var stripe = false;
+    TableRow row(
+      String label,
+      String Function(String id) value, {
+      String? total,
+      bool strong = false,
+      Color? Function(String id)? color,
+      bool topLine = false,
+    }) {
+      stripe = !stripe;
+      final style = strong ? t.titleSmall : t.bodyMedium;
+      return TableRow(
+        decoration: BoxDecoration(
+          color: stripe ? null : scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+          border: topLine ? Border(top: BorderSide(color: scheme.outlineVariant)) : null,
+        ),
+        children: [
+          cell(label, end: false, style: style),
+          for (final id in ids) cell(value(id), style: style, color: color?.call(id)),
+          if (withTotal) cell(total ?? '', style: style?.copyWith(fontWeight: FontWeight.w700)),
+        ],
+      );
+    }
+
+    Color? negative(int v) => v < 0 ? scheme.error : null;
 
     final multi = s.currencies.length > 1 || c != s.mainCurrency;
     return SectionCard(
@@ -224,54 +349,70 @@ class _PeopleCard extends StatelessWidget {
             )
           : null,
       children: [
-        Table(
-          columnWidths: const {0: FlexColumnWidth(1.25)},
-          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-          children: [
-            TableRow(children: [
-              const SizedBox.shrink(),
-              for (final id in ids)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    MemberAvatar(s.household?.member(id)?.name ?? '?',
-                        highlight: id == s.me, radius: 16),
-                    const SizedBox(height: 4),
-                    Text(s.nameOf(id), style: t.labelLarge, overflow: TextOverflow.ellipsis),
-                    if (hasIncome)
-                      Text('${formatPercent(split[id] ?? 0)} del ingreso',
-                          style: t.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
-                  ]),
-                ),
-            ]),
-            row('Ingresos', (id) => income[id] ?? 0),
-            row('Parte compartida', (id) => -(share[id] ?? 0)),
-            row('Personales', (id) => -(personal[id] ?? 0)),
-            TableRow(
-              decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: scheme.outlineVariant)),
-              ),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border.all(color: scheme.outlineVariant),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Table(
+              columnWidths: {
+                0: const FlexColumnWidth(1.25),
+                for (var i = 1; i <= ids.length + (withTotal ? 1 : 0); i++)
+                  i: const FlexColumnWidth(1),
+              },
+              defaultVerticalAlignment: TableCellVerticalAlignment.middle,
               children: [
-                cell('Le queda', end: false, style: t.titleSmall),
-                for (final id in ids)
-                  cell(
-                    formatMoney(
-                        (income[id] ?? 0) - (share[id] ?? 0) - (personal[id] ?? 0), c,
-                        compact: true),
-                    style: t.titleSmall,
-                  ),
+                // Encabezado: una columna por persona.
+                TableRow(
+                  decoration: BoxDecoration(color: scheme.secondaryContainer),
+                  children: [
+                    cell('En ${c.symbol}',
+                        end: false, style: t.labelMedium, color: scheme.onSecondaryContainer),
+                    for (final id in ids)
+                      cell(s.nameOf(id),
+                          style: t.labelLarge?.copyWith(
+                              fontWeight: id == s.me ? FontWeight.w700 : FontWeight.w500),
+                          color: scheme.onSecondaryContainer),
+                    if (withTotal)
+                      cell('Total',
+                          style: t.labelLarge, color: scheme.onSecondaryContainer),
+                  ],
+                ),
+                row('Ingresos', (id) => money(inc(id)), total: money(sum(inc))),
+                row('Compartidos\n(su parte)', (id) => money(share[id] ?? 0),
+                    total: money(sum((id) => share[id] ?? 0))),
+                row('Personales', (id) => money(personal[id] ?? 0),
+                    total: money(sum((id) => personal[id] ?? 0))),
+                row('Total\ngastado', (id) => money(spent(id)), total: money(sum(spent))),
+                row('Le queda', (id) => money(left(id)),
+                    total: money(sum(left)),
+                    strong: true,
+                    topLine: true,
+                    color: (id) => negative(left(id))),
+                if (hasIncome)
+                  row('% del ingreso', (id) => pct(spent(id), inc(id)),
+                      total: pct(sum(spent), sum(inc))),
               ],
             ),
-          ],
+          ),
         ),
-        if (!hasIncome) ...[
-          const SizedBox(height: 8),
+        const SizedBox(height: 8),
+        if (!hasIncome)
           Text('Cargá los sueldos del mes para ver cuánto le queda a cada uno y poder repartir en proporción.',
-              style: t.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
-        ] else if (s.partner != null && s.partner!.privacy != PrivacyMode.allVisible) ...[
-          const SizedBox(height: 8),
-          Text('De ${s.partner!.name} solo se cuentan los gastos personales que comparte con vos.',
-              style: t.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+              style: t.bodySmall?.copyWith(color: scheme.onSurfaceVariant))
+        else ...[
+          if (withTotal)
+            Text(
+              'Reparto según ingresos: ${[
+                for (final id in ids) '${s.nameOf(id)} ${formatPercent(split[id] ?? 0)}'
+              ].join(' · ')}',
+              style: t.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          if (s.partner != null && s.partner!.privacy != PrivacyMode.allVisible)
+            Text('De ${s.partner!.name} solo se cuentan los gastos personales que comparte con vos.',
+                style: t.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
         ],
       ],
     );

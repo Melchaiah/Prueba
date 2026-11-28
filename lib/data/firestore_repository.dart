@@ -326,6 +326,12 @@ class FirestoreRepository implements Repository {
   Future<void> saveSettlement(String hid, Settlement s) =>
       _col(hid, 'settlements').doc(s.id).set(s.toMap());
   @override
+  Future<void> setSettlementStatus(String hid, String id, SettlementStatus status) =>
+      _col(hid, 'settlements').doc(id).update({'status': status.name});
+  @override
+  Future<void> deleteSettlement(String hid, String id) =>
+      _col(hid, 'settlements').doc(id).delete();
+  @override
   Future<void> saveBudget(String hid, Budget b) => _col(hid, 'budgets').doc(b.id).set(b.toMap());
   @override
   Future<void> deleteBudget(String hid, String id) => _col(hid, 'budgets').doc(id).delete();

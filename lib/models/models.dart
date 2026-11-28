@@ -36,26 +36,50 @@ class UserPrefs {
   /// Mostrar y cargar centavos.
   final bool showDecimals;
 
+  /// Avisar cuando la pareja carga un gasto compartido.
+  final bool notifyExpenses;
+
+  /// Avisar cuando un presupuesto llega al 80% o se pasa.
+  final bool notifyBudgets;
+
   const UserPrefs({
     this.theme = ThemePref.system,
     this.palette = 0,
     this.showDecimals = true,
+    this.notifyExpenses = true,
+    this.notifyBudgets = true,
   });
 
-  UserPrefs copyWith({ThemePref? theme, int? palette, bool? showDecimals}) => UserPrefs(
+  UserPrefs copyWith({
+    ThemePref? theme,
+    int? palette,
+    bool? showDecimals,
+    bool? notifyExpenses,
+    bool? notifyBudgets,
+  }) =>
+      UserPrefs(
         theme: theme ?? this.theme,
         palette: palette ?? this.palette,
         showDecimals: showDecimals ?? this.showDecimals,
+        notifyExpenses: notifyExpenses ?? this.notifyExpenses,
+        notifyBudgets: notifyBudgets ?? this.notifyBudgets,
       );
 
-  Map<String, dynamic> toMap() =>
-      {'theme': theme.name, 'palette': palette, 'showDecimals': showDecimals};
+  Map<String, dynamic> toMap() => {
+        'theme': theme.name,
+        'palette': palette,
+        'showDecimals': showDecimals,
+        'notifyExpenses': notifyExpenses,
+        'notifyBudgets': notifyBudgets,
+      };
 
   factory UserPrefs.fromMap(Map? m) => UserPrefs(
         theme: ThemePref.values.firstWhere((t) => t.name == m?['theme'],
             orElse: () => ThemePref.system),
         palette: (m?['palette'] as num?)?.toInt() ?? 0,
         showDecimals: m?['showDecimals'] as bool? ?? true,
+        notifyExpenses: m?['notifyExpenses'] as bool? ?? true,
+        notifyBudgets: m?['notifyBudgets'] as bool? ?? true,
       );
 }
 
@@ -548,6 +572,10 @@ class Income {
       );
 }
 
+/// Estado de un pago entre la pareja. Lo registra una persona y la otra lo
+/// tiene que confirmar; mientras tanto no cuenta para el saldo.
+enum SettlementStatus { pending, confirmed, rejected }
+
 /// Pago entre la pareja para saldar deudas.
 class Settlement {
   final String id;
@@ -557,6 +585,11 @@ class Settlement {
   final Currency currency;
   final DateTime date;
 
+  /// Quién lo registró en la app (null en pagos viejos, antes de que
+  /// existiera la confirmación).
+  final String? createdBy;
+  final SettlementStatus status;
+
   const Settlement({
     required this.id,
     required this.from,
@@ -564,7 +597,24 @@ class Settlement {
     required this.amount,
     required this.currency,
     required this.date,
+    this.createdBy,
+    this.status = SettlementStatus.confirmed,
   });
+
+  bool get isPending => status == SettlementStatus.pending;
+  bool get isConfirmed => status == SettlementStatus.confirmed;
+  bool get isRejected => status == SettlementStatus.rejected;
+
+  Settlement withStatus(SettlementStatus status) => Settlement(
+        id: id,
+        from: from,
+        to: to,
+        amount: amount,
+        currency: currency,
+        date: date,
+        createdBy: createdBy,
+        status: status,
+      );
 
   Map<String, dynamic> toMap() => {
         'from': from,
@@ -572,6 +622,8 @@ class Settlement {
         'amount': amount,
         'currency': currency.code,
         'date': date.millisecondsSinceEpoch,
+        'createdBy': createdBy,
+        'status': status.name,
       };
 
   factory Settlement.fromMap(String id, Map<String, dynamic> m) => Settlement(
@@ -581,6 +633,10 @@ class Settlement {
         amount: (m['amount'] as num).toInt(),
         currency: Currency.parse(m['currency'] as String?),
         date: DateTime.fromMillisecondsSinceEpoch((m['date'] as num).toInt()),
+        createdBy: m['createdBy'] as String?,
+        // Los pagos anteriores a la confirmación se toman como confirmados.
+        status: SettlementStatus.values.firstWhere((x) => x.name == m['status'],
+            orElse: () => SettlementStatus.confirmed),
       );
 }
 

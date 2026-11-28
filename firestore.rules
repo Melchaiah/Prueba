@@ -87,18 +87,61 @@ service cloud.firestore {
                 && request.resource.data.paidBy == request.auth.uid);
         }
 
-        allow create: if isMember(hid) && validWrite();
+        // Los pagos entre ustedes tienen sus propias reglas (más abajo).
+        allow create: if isMember(hid) && col != 'settlements' && validWrite();
 
         // Solo se edita lo que uno puede ver.
-        allow update: if isMember(hid) && validWrite() && (
+        allow update: if isMember(hid) && col != 'settlements' && validWrite() && (
           !isExpenseCol()
           || resource.data.public == true
           || resource.data.paidBy == request.auth.uid);
 
-        allow delete: if isMember(hid) && (
+        allow delete: if isMember(hid) && col != 'settlements' && (
           !isExpenseCol()
           || resource.data.isShared == true
           || resource.data.paidBy == request.auth.uid);
+      }
+
+      // Pagos entre ustedes: uno lo registra y el otro lo confirma. Mientras
+      // está pendiente no cuenta para el saldo (eso lo calcula la app).
+      match /settlements/{sid} {
+        function validPeople(d) {
+          return d.from in household(hid).memberIds
+            && d.to in household(hid).memberIds
+            && d.from != d.to;
+        }
+
+        // Quien registra el pago queda como autor. Con pareja, nace pendiente;
+        // si todavía no hay pareja, nace confirmado.
+        allow create: if isMember(hid)
+          && request.resource.data.createdBy == request.auth.uid
+          && validPeople(request.resource.data)
+          && (request.resource.data.status == 'pending'
+              || (request.resource.data.status == 'confirmed'
+                  && household(hid).memberIds.size() == 1));
+
+        // Solo cambia el estado: la OTRA persona confirma o rechaza un pago
+        // pendiente, y el autor puede volver a enviar uno rechazado.
+        allow update: if isMember(hid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && (
+            (resource.data.status == 'pending'
+              && resource.data.createdBy != request.auth.uid
+              && request.resource.data.status in ['confirmed', 'rejected'])
+            || (resource.data.status == 'rejected'
+              && resource.data.createdBy == request.auth.uid
+              && request.resource.data.status == 'pending'));
+
+        // El autor puede borrar un pago que no se confirmó. Los pagos viejos
+        // (sin estado) se pueden borrar como antes. Todo se puede borrar con
+        // un borrado de datos aceptado por los dos, o si no hay pareja.
+        allow delete: if isMember(hid) && (
+          !('status' in resource.data)
+          || (resource.data.createdBy == request.auth.uid
+              && resource.data.status != 'confirmed')
+          || household(hid).memberIds.size() == 1
+          || ('wipe' in household(hid)
+              && household(hid).wipe.approvedBy != null));
       }
     }
   }

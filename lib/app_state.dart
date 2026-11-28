@@ -5,7 +5,9 @@ import 'package:flutter/widgets.dart';
 import 'data/repository.dart';
 import 'logic/finance.dart';
 import 'logic/plan.dart';
+import 'logic/money.dart';
 import 'models/models.dart';
+import 'services/notifier.dart';
 
 /// Cómo se agrupan los movimientos en la lista.
 enum GroupBy { day, person, category }
@@ -13,23 +15,179 @@ enum GroupBy { day, person, category }
 /// Datos del hogar en vivo. Se suscribe a todas las colecciones y avisa a
 /// la UI cuando algo cambia (incluidos los cambios que hace la pareja).
 class HouseholdState extends ChangeNotifier {
-  HouseholdState(this.repo, this.user) {
+  HouseholdState(this.repo, this.user, {Notifier? notifier})
+      : notifier = notifier ?? SilentNotifier() {
     final hid = user.householdId!;
     // Los errores de escucha los reintenta el repositorio; acá solo se evita
     // que un error suelto tire abajo la app.
     void ignore(Object _) {}
     _subs.addAll([
       repo.watchHousehold(hid).listen(_onHousehold, onError: ignore),
-      repo.watchExpenses(hid).listen((v) => _set(() => expenses = v), onError: ignore),
-      repo.watchRecurring(hid).listen((v) => _set(() => recurring = v), onError: ignore),
-      repo.watchIncomes(hid).listen((v) => _set(() => incomes = v), onError: ignore),
-      repo.watchSettlements(hid).listen((v) => _set(() => settlements = v), onError: ignore),
-      repo.watchBudgets(hid).listen((v) => _set(() => budgets = v), onError: ignore),
-      repo.watchGoals(hid).listen((v) => _set(() => goals = v), onError: ignore),
+      repo.watchExpenses(hid).listen(_onExpenses, onError: ignore),
+      repo.watchRecurring(hid).listen((v) => _loaded('recurring', () => recurring = v), onError: ignore),
+      repo.watchIncomes(hid).listen((v) => _loaded('incomes', () => incomes = v), onError: ignore),
+      repo.watchSettlements(hid).listen(_onSettlements, onError: ignore),
+      repo.watchBudgets(hid).listen((v) => _loaded('budgets', () => budgets = v), onError: ignore),
+      repo.watchGoals(hid).listen((v) => _loaded('goals', () => goals = v), onError: ignore),
     ]);
   }
 
   final Repository repo;
+
+  /// Muestra los avisos del sistema.
+  final Notifier notifier;
+
+  // ------------------------------------------------------------ Avisos
+  //
+  // Se avisa solo de lo que cambia DESPUÉS de cargar los datos: al abrir la
+  // app no se repiten avisos viejos (lo pendiente se ve en el Resumen).
+
+  static const _streams = {
+    'household', 'expenses', 'recurring', 'incomes', 'settlements', 'budgets', 'goals'
+  };
+  final _loadedStreams = <String>{};
+
+  /// Todos los datos llegaron al menos una vez.
+  bool get loaded => _loadedStreams.length == _streams.length;
+
+  void _loaded(String stream, VoidCallback update) {
+    final wasLoaded = loaded;
+    _set(() {
+      update();
+      _loadedStreams.add(stream);
+    });
+    if (!wasLoaded && loaded) {
+      _budgetLevels = _currentBudgetLevels();
+    } else if (loaded) {
+      _checkBudgets();
+    }
+  }
+
+  void _notify(String title, String body) => notifier.show(title, body);
+
+  String _money(int cents, Currency c) => formatMoney(cents, c, compact: true);
+
+  void _onExpenses(List<Expense> v) {
+    final before = {for (final e in expenses) e.id};
+    final first = !_loadedStreams.contains('expenses');
+    _loaded('expenses', () => expenses = v);
+    if (first || !user.prefs.notifyExpenses) return;
+    for (final e in v) {
+      if (before.contains(e.id) || !e.isShared || e.paidBy == me) continue;
+      _notify('${nameOf(e.paidBy)} cargó un gasto',
+          '${e.description} · ${_money(e.amount, e.currency)}');
+    }
+  }
+
+  void _onSettlements(List<Settlement> v) {
+    final before = {for (final x in settlements) x.id: x};
+    final first = !_loadedStreams.contains('settlements');
+    _loaded('settlements', () => settlements = v);
+    if (first) return;
+    for (final x in v) {
+      final old = before[x.id];
+      final amount = _money(x.amount, x.currency);
+      if (x.isPending && x.createdBy != me && (old == null || !old.isPending)) {
+        _notify('Pago para confirmar', settlementQuestion(x));
+      } else if (x.createdBy == me && old != null && old.isPending) {
+        final who = nameOf(x.createdBy == x.from ? x.to : x.from);
+        if (x.isConfirmed) _notify('Pago confirmado', '$who confirmó el pago de $amount.');
+        if (x.isRejected) _notify('Pago no confirmado', '$who no confirmó el pago de $amount.');
+      }
+    }
+  }
+
+  Map<String, BudgetLevel> _budgetLevels = {};
+
+  Map<String, BudgetLevel> _currentBudgetLevels() {
+    final now = YearMonth.now();
+    final summary = summarizeMonth(
+        month: now, charges: chargesForMonth(now, expenses, recurring), incomes: const []);
+    return {
+      for (final b in budgetStatuses(budgets, summary)) '${b.budget.id}/${now.key}': b.level,
+    };
+  }
+
+  /// Avisa cuando un presupuesto del mes en curso pasa a "cerca del tope" o
+  /// "se pasaron". Cada nivel se avisa una vez.
+  void _checkBudgets() {
+    final levels = _currentBudgetLevels();
+    if (user.prefs.notifyBudgets) {
+      for (final b in budgets) {
+        final key = '${b.id}/${YearMonth.now().key}';
+        final level = levels[key];
+        final old = _budgetLevels[key] ?? BudgetLevel.ok;
+        if (level == null || level.index <= old.index) continue;
+        _notify(
+          level == BudgetLevel.exceeded ? 'Se pasaron del presupuesto' : 'Cerca del tope',
+          level == BudgetLevel.exceeded
+              ? '${b.category} superó el tope de ${_money(b.limit, b.currency)}.'
+              : '${b.category} ya usó el 80% de ${_money(b.limit, b.currency)}.',
+        );
+      }
+    }
+    // Se guarda el máximo alcanzado, así bajar y volver a subir no repite.
+    for (final e in levels.entries) {
+      final old = _budgetLevels[e.key];
+      if (old == null || e.value.index > old.index) _budgetLevels[e.key] = e.value;
+    }
+  }
+
+  // ------------------------------------------------- Pagos entre ustedes
+
+  /// Texto para quien tiene que confirmar un pago pendiente.
+  String settlementQuestion(Settlement x) {
+    final amount = formatMoney(x.amount, x.currency, compact: true);
+    final author = nameOf(x.createdBy ?? x.from);
+    return x.createdBy == x.from
+        ? '$author dice que te pagó $amount. ¿Lo recibiste?'
+        : '$author registró que le pagaste $amount. ¿Es correcto?';
+  }
+
+  /// Pagos que esperan que YO los confirme.
+  List<Settlement> get settlementsToConfirm => [
+        for (final x in settlements)
+          if (x.isPending && x.createdBy != null && x.createdBy != me) x,
+      ];
+
+  /// Pagos que registré y todavía no se confirmaron (o me rechazaron).
+  List<Settlement> get mySettlementsWaiting => [
+        for (final x in settlements)
+          if (x.createdBy == me && !x.isConfirmed) x,
+      ];
+
+  /// Cosas que necesitan una respuesta mía (para el globito del Resumen).
+  int get pendingActions =>
+      settlementsToConfirm.length +
+      settlements.where((x) => x.createdBy == me && x.isRejected).length +
+      (household?.wipe != null && household!.wipe!.requestedBy != me && !household!.wipe!.approved
+          ? 1
+          : 0);
+
+  /// Registra un pago. Si hay pareja, queda pendiente hasta que lo confirme.
+  Future<void> registerSettlement(Debt debt, int amount, Currency currency) =>
+      repo.saveSettlement(
+        hid,
+        Settlement(
+          id: repo.newId(),
+          from: debt.from,
+          to: debt.to,
+          amount: amount,
+          currency: currency,
+          date: DateTime.now(),
+          createdBy: me,
+          status: partner == null ? SettlementStatus.confirmed : SettlementStatus.pending,
+        ),
+      );
+
+  Future<void> answerSettlement(Settlement x, {required bool confirmed}) =>
+      repo.setSettlementStatus(
+          hid, x.id, confirmed ? SettlementStatus.confirmed : SettlementStatus.rejected);
+
+  Future<void> resendSettlement(Settlement x) =>
+      repo.setSettlementStatus(hid, x.id, SettlementStatus.pending);
+
+  Future<void> cancelSettlement(Settlement x) => repo.deleteSettlement(hid, x.id);
 
   /// Se actualiza cuando cambian sus preferencias o su lista de hogares.
   AppUser user;
@@ -117,7 +275,14 @@ class HouseholdState extends ChangeNotifier {
   bool _disposed = false;
 
   void _onHousehold(Household h) {
-    _set(() => household = h);
+    final oldWipe = household?.wipe;
+    final first = !_loadedStreams.contains('household');
+    _loaded('household', () => household = h);
+    final w = h.wipe;
+    if (!first && w != null && oldWipe == null && w.requestedBy != me) {
+      _notify('Pedido para borrar datos',
+          '${nameOf(w.requestedBy)} pidió borrar datos del hogar. Entrá a la app para responder.');
+    }
     // Mantiene al día el nombre del hogar guardado en la cuenta.
     if (user.households[h.id] != h.name) {
       repo.switchHousehold(h.id, name: h.name).catchError((_) {});

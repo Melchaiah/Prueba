@@ -11,6 +11,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Saldo entre ustedes'), findsOneWidget);
+    // Juan avisó que le pagó: Ana lo ve arriba, con el globito en Resumen.
+    expect(find.textContaining('Juan dice que te pagó'), findsOneWidget);
+    expect(find.byType(Badge), findsWidgets);
+    expect(find.textContaining('sin confirmar'), findsOneWidget);
+    await tester.tap(find.text('Sí, lo recibí'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Juan dice que te pagó'), findsNothing);
+    expect(find.textContaining('sin confirmar'), findsNothing);
+    // La tabla del mes tiene una columna de total.
+    expect(find.text('Total'), findsOneWidget);
+    expect(find.text('Le queda'), findsOneWidget);
     // El regalo privado de Juan no se ve desde la cuenta de Ana.
     await tester.tap(find.text('Movimientos').last);
     await tester.pumpAndSettle();
@@ -49,8 +60,11 @@ void main() {
     // Desde el resumen, tocar una categoría muestra su detalle.
     await tester.tap(find.text('Resumen').last);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Salidas').first, 200,
-        scrollable: find.byType(Scrollable).first);
+    // La lista se arma a medida que se baja: bajar hasta que aparezca.
+    for (var i = 0; i < 10 && find.text('Salidas').evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+      await tester.pumpAndSettle();
+    }
     await tester.ensureVisible(find.text('Salidas').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Salidas').first);

@@ -33,6 +33,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final repo = scope.repo;
     // En tablets y pantallas anchas la navegación va al costado.
     final wide = MediaQuery.sizeOf(context).width >= 720;
+    // Globito en Resumen con lo que espera una respuesta (pagos a confirmar).
+    final pending = s.pendingActions;
+    Widget badge(int i, Widget icon) =>
+        i == 0 && pending > 0 ? Badge(label: Text('$pending'), child: icon) : icon;
     final body = ContentWidth(
       child: switch (_tab) {
         0 => const SummaryTab(),
@@ -65,9 +69,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   onDestinationSelected: (i) => setState(() => _tab = i),
                   labelType: NavigationRailLabelType.all,
                   destinations: [
-                    for (final (label, icon, selected) in _tabs)
+                    for (final (i, (label, icon, selected)) in _tabs.indexed)
                       NavigationRailDestination(
-                          icon: Icon(icon), selectedIcon: Icon(selected), label: Text(label)),
+                          icon: badge(i, Icon(icon)),
+                          selectedIcon: badge(i, Icon(selected)),
+                          label: Text(label)),
                   ],
                 ),
                 Expanded(child: body),
@@ -88,9 +94,12 @@ class _HomeScreenState extends State<HomeScreen> {
               selectedIndex: _tab,
               onDestinationSelected: (i) => setState(() => _tab = i),
               destinations: [
-                for (final (label, icon, selected) in _tabs)
+                for (final (i, (label, icon, selected)) in _tabs.indexed)
                   NavigationDestination(
-                      icon: Icon(icon), selectedIcon: Icon(selected), label: label),
+                      icon: badge(i, Icon(icon)),
+                      selectedIcon: badge(i, Icon(selected)),
+                      label: label,
+                      tooltip: i == 0 && pending > 0 ? '$label: $pending pendientes' : null),
               ],
             ),
     );
