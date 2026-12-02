@@ -1,4 +1,5 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
@@ -29,6 +30,7 @@ Future<void> main() async {
     }
   }
   final Repository repo = demo ? MemoryRepository(withDemoData: true) : FirestoreRepository();
+  if (demo && repo is MemoryRepository) await _demoLook(repo);
   Notifier? notifier;
   if (!demo) {
     final local = LocalNotifier();
@@ -103,8 +105,8 @@ class _GastosAppState extends State<GastosApp> {
             locale: const Locale('es', 'AR'),
             supportedLocales: const [Locale('es', 'AR'), Locale('es')],
             localizationsDelegates: GlobalMaterialLocalizations.delegates,
-            theme: buildTheme(prefs.palette, Brightness.light),
-            darkTheme: buildTheme(prefs.palette, Brightness.dark),
+            theme: _theme(prefs, Brightness.light),
+            darkTheme: _theme(prefs, Brightness.dark),
             themeMode: themeModeOf(prefs.theme.name),
             home: home,
           ),
@@ -112,4 +114,28 @@ class _GastosAppState extends State<GastosApp> {
       },
     );
   }
+}
+
+ThemeData _theme(UserPrefs p, Brightness b) => buildTheme(
+      p.palette,
+      b,
+      colors: byName(LookColors.values, p.lookColors, LookColors.classic),
+      fonts: byName(LookFonts.values, p.lookFonts, LookFonts.classic),
+      layout: byName(LookLayout.values, p.lookLayout, LookLayout.classic),
+    );
+
+/// En la demo web se puede abrir con un estilo puesto, para mostrarlo:
+/// `?look=mosaico&theme=dark` (look = nombre de un estilo listo).
+Future<void> _demoLook(MemoryRepository repo) async {
+  if (!kIsWeb) return;
+  final q = Uri.base.queryParameters;
+  final preset = lookPresets.where((p) => p.layout.name == q['look']).firstOrNull;
+  final theme = ThemePref.values.where((t) => t.name == q['theme']).firstOrNull;
+  if (preset == null && theme == null) return;
+  await repo.savePrefs(UserPrefs(
+    theme: theme ?? ThemePref.system,
+    lookColors: (preset?.colors ?? LookColors.classic).name,
+    lookFonts: (preset?.fonts ?? LookFonts.classic).name,
+    lookLayout: (preset?.layout ?? LookLayout.classic).name,
+  ));
 }

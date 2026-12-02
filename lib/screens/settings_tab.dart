@@ -9,6 +9,7 @@ import '../widgets/common.dart';
 import 'deletions_screen.dart';
 import 'dialogs.dart';
 import 'household_setup_screen.dart';
+import 'style_picker.dart';
 import 'summary_tab.dart' show WipeBanner;
 
 class SettingsTab extends StatelessWidget {
@@ -124,44 +125,47 @@ class SettingsTab extends StatelessWidget {
             style: t.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: Wrap(
-            children: [
-              for (var i = 0; i < palettes.length; i++)
-                Tooltip(
-                  message: 'Color ${palettes[i].$1}',
-                  child: Semantics(
-                    button: true,
-                    selected: prefs.palette == i,
-                    label: 'Color ${palettes[i].$1}',
-                    child: InkResponse(
-                      radius: 28,
-                      onTap: () => savePrefs(prefs.copyWith(palette: i)),
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: palettes[i].$2,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: prefs.palette == i ? scheme.onSurface : Colors.transparent,
-                              width: 3,
+        const SectionHeader('Estilo', dense: true),
+        const StylePicker(),
+        if (byName(LookColors.values, prefs.lookColors, LookColors.classic) == LookColors.classic)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: Wrap(
+              children: [
+                for (var i = 0; i < palettes.length; i++)
+                  Tooltip(
+                    message: 'Color ${palettes[i].$1}',
+                    child: Semantics(
+                      button: true,
+                      selected: prefs.palette == i,
+                      label: 'Color ${palettes[i].$1}',
+                      child: InkResponse(
+                        radius: 28,
+                        onTap: () => savePrefs(prefs.copyWith(palette: i)),
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: palettes[i].$2,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: prefs.palette == i ? scheme.onSurface : Colors.transparent,
+                                width: 3,
+                              ),
                             ),
+                            child: prefs.palette == i
+                                ? const Icon(Icons.check, color: Colors.white)
+                                : null,
                           ),
-                          child: prefs.palette == i
-                              ? const Icon(Icons.check, color: Colors.white)
-                              : null,
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
 
         // ------------------------------------------------ Moneda y formato
         const SectionHeader('Moneda y formato'),
@@ -227,9 +231,10 @@ class SettingsTab extends StatelessWidget {
           secondary: const Icon(Icons.savings_outlined),
           title: const Text('Usar un fondo común'),
           subtitle: const Text(
-              'Una bolsa de plata para los gastos de la casa (mercadería, limpieza…). '
-              'Uno o los dos ponen plata, y las compras de la casa se descuentan de ahí '
-              'sin generar deudas entre ustedes.'),
+            'Una bolsa de plata para los gastos de la casa (mercadería, limpieza…). '
+            'Uno o los dos ponen plata, y las compras de la casa se descuentan de ahí '
+            'sin generar deudas entre ustedes.',
+          ),
           value: h.fundEnabled,
           onChanged: (v) => guard(context, s.setFundEnabled(v)),
         ),
@@ -425,9 +430,11 @@ class SettingsTab extends StatelessWidget {
         ListTile(
           leading: const Icon(Icons.history),
           title: const Text('Gastos borrados'),
-          subtitle: Text(s.deletions.isEmpty
-              ? 'Registro de lo que se borra. Todavía está vacío.'
-              : '${s.deletions.length} en el registro. Nadie lo puede editar ni borrar.'),
+          subtitle: Text(
+            s.deletions.isEmpty
+                ? 'Registro de lo que se borra. Todavía está vacío.'
+                : '${s.deletions.length} en el registro. Nadie lo puede editar ni borrar.',
+          ),
           onTap: () => openDeletions(context),
         ),
         ListTile(

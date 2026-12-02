@@ -42,12 +42,21 @@ class UserPrefs {
   /// Avisar cuando un presupuesto llega al 80% o se pasa.
   final bool notifyBudgets;
 
+  /// Estilo de la app: colores, letra y diseño (nombres de los enums de
+  /// `theme.dart`; se guardan como texto para no depender de la UI).
+  final String lookColors;
+  final String lookFonts;
+  final String lookLayout;
+
   const UserPrefs({
     this.theme = ThemePref.system,
     this.palette = 0,
     this.showDecimals = true,
     this.notifyExpenses = true,
     this.notifyBudgets = true,
+    this.lookColors = 'classic',
+    this.lookFonts = 'classic',
+    this.lookLayout = 'classic',
   });
 
   UserPrefs copyWith({
@@ -56,6 +65,9 @@ class UserPrefs {
     bool? showDecimals,
     bool? notifyExpenses,
     bool? notifyBudgets,
+    String? lookColors,
+    String? lookFonts,
+    String? lookLayout,
   }) =>
       UserPrefs(
         theme: theme ?? this.theme,
@@ -63,6 +75,9 @@ class UserPrefs {
         showDecimals: showDecimals ?? this.showDecimals,
         notifyExpenses: notifyExpenses ?? this.notifyExpenses,
         notifyBudgets: notifyBudgets ?? this.notifyBudgets,
+        lookColors: lookColors ?? this.lookColors,
+        lookFonts: lookFonts ?? this.lookFonts,
+        lookLayout: lookLayout ?? this.lookLayout,
       );
 
   Map<String, dynamic> toMap() => {
@@ -71,6 +86,9 @@ class UserPrefs {
         'showDecimals': showDecimals,
         'notifyExpenses': notifyExpenses,
         'notifyBudgets': notifyBudgets,
+        'lookColors': lookColors,
+        'lookFonts': lookFonts,
+        'lookLayout': lookLayout,
       };
 
   factory UserPrefs.fromMap(Map? m) => UserPrefs(
@@ -80,6 +98,9 @@ class UserPrefs {
         showDecimals: m?['showDecimals'] as bool? ?? true,
         notifyExpenses: m?['notifyExpenses'] as bool? ?? true,
         notifyBudgets: m?['notifyBudgets'] as bool? ?? true,
+        lookColors: m?['lookColors'] as String? ?? 'classic',
+        lookFonts: m?['lookFonts'] as String? ?? 'classic',
+        lookLayout: m?['lookLayout'] as String? ?? 'classic',
       );
 }
 

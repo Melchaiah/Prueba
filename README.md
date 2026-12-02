@@ -62,7 +62,10 @@ y ven todo sincronizado en tiempo real.
   o un valor manual) para ver en pesos los gastos en dólares. Usa las APIs públicas y
   gratuitas del BCRA y de dolarapi.com.
 - **Metas de ahorro en común** con aportes de cada uno y cuánto falta juntar por mes.
-- **Apariencia**: tema claro, oscuro o el del celular, y paleta de color a elección.
+- **Estilos**: 4 estilos listos (Clásico, Libreta, Rosa y malva, Mosaico) o una mezcla a
+  gusto de colores, letra y diseño del Resumen, en claro, oscuro o como el celular. Cada uno
+  elige el suyo. Las tipografías van incluidas en la app (licencia OFL, ver
+  `assets/fonts/LICENCIAS.md`).
 - **Cambiar de mes deslizando** hacia los costados en Resumen y Movimientos.
 - **Borrar datos y empezar de cero**: uno lo pide y el otro lo tiene que aceptar
   (si el hogar tiene una sola persona, es inmediato).
