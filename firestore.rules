@@ -57,7 +57,7 @@ service cloud.firestore {
       allow update: if signedIn() && request.auth.uid in resource.data.memberIds
         && request.resource.data.memberIds == resource.data.memberIds
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['name', 'members', 'currencies', 'wipe', 'categories', 'fx'])
+             .hasOnly(['name', 'members', 'currencies', 'wipe', 'categories', 'fx', 'fundEnabled'])
         && request.resource.data.members.diff(resource.data.members).affectedKeys()
              .hasOnly([request.auth.uid]);
 
@@ -100,7 +100,7 @@ service cloud.firestore {
         // Pagos entre ustedes y registro de borrados tienen sus propias
         // reglas (más abajo).
         function ownRules() {
-          return col == 'settlements' || col == 'deletions';
+          return col == 'settlements' || col == 'deletions' || col == 'fund';
         }
 
         allow create: if isMember(hid) && !ownRules() && validWrite();
@@ -132,6 +132,24 @@ service cloud.firestore {
           || wipeApproved()
           || ((resource.data.paidBy == request.auth.uid || alone())
               && (resource.data.public != true || logged() || alone())));
+      }
+
+      // Fondo común: cada uno carga la plata que entra o sale; solo quien la
+      // cargó la puede corregir o borrar.
+      match /fund/{fid} {
+        allow read: if isMember(hid);
+
+        allow create: if isMember(hid)
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.memberId in household(hid).memberIds;
+
+        allow update: if isMember(hid)
+          && resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.memberId in household(hid).memberIds;
+
+        allow delete: if isMember(hid) && (
+          resource.data.createdBy == request.auth.uid || wipeApproved() || alone());
       }
 
       // Registro de gastos borrados: se crea solo junto con el borrado del

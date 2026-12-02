@@ -19,6 +19,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Juan dice que te pagó'), findsNothing);
     expect(find.textContaining('sin confirmar'), findsNothing);
+    // El fondo común: cuánto hay y quién compró.
+    expect(find.text('Fondo común'), findsWidgets);
+    expect(find.text('Compró Juan'), findsOneWidget);
     // La tabla del mes tiene una columna de total.
     expect(find.text('Total'), findsOneWidget);
     expect(find.text('Le queda'), findsOneWidget);
@@ -130,6 +133,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Movimientos').last);
     await tester.pumpAndSettle();
+    for (var i = 0; i < 10 && find.text('Regalo sorpresa').evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -300));
+      await tester.pumpAndSettle();
+    }
     expect(find.text('Regalo sorpresa'), findsOneWidget);
 
     for (final tab in ['Planificación', 'Ajustes']) {

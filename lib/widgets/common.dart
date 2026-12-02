@@ -14,6 +14,7 @@ IconData categoryIcon(String c) => switch (c) {
       'Salud' => Icons.local_hospital_outlined,
       'Ropa' => Icons.checkroom_outlined,
       'Hogar' => Icons.chair_outlined,
+      'Limpieza' => Icons.cleaning_services_outlined,
       'Suscripciones' => Icons.subscriptions_outlined,
       'Educación' => Icons.school_outlined,
       'Regalos' => Icons.card_giftcard_outlined,
@@ -127,17 +128,28 @@ class MemberAvatar extends StatelessWidget {
 
 /// Ícono de categoría sobre un círculo de color suave.
 class CategoryAvatar extends StatelessWidget {
-  const CategoryAvatar(this.category, {super.key, this.personal = false});
+  const CategoryAvatar(this.category, {super.key, this.personal = false, this.fund = false});
   final String category;
   final bool personal;
+
+  /// Gasto del fondo común (otro color, para distinguirlo de un vistazo).
+  final bool fund;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return CircleAvatar(
       radius: 22,
-      backgroundColor: personal ? scheme.tertiaryContainer : scheme.primaryContainer,
-      foregroundColor: personal ? scheme.onTertiaryContainer : scheme.onPrimaryContainer,
+      backgroundColor: fund
+          ? scheme.secondaryContainer
+          : personal
+              ? scheme.tertiaryContainer
+              : scheme.primaryContainer,
+      foregroundColor: fund
+          ? scheme.onSecondaryContainer
+          : personal
+              ? scheme.onTertiaryContainer
+              : scheme.onPrimaryContainer,
       child: Icon(categoryIcon(category), size: 22),
     );
   }

@@ -12,6 +12,24 @@ import 'services/notifier.dart';
 /// Cómo se agrupan los movimientos en la lista.
 enum GroupBy { day, person, category }
 
+/// De dónde sale la plata de un gasto.
+enum MovementKind {
+  /// Del fondo común.
+  fund,
+
+  /// Compartido entre los dos (genera saldo entre ustedes).
+  shared,
+
+  /// De una sola persona.
+  personal;
+
+  static MovementKind of(ExpenseBase e) => e.fromFund
+      ? MovementKind.fund
+      : e.isShared
+          ? MovementKind.shared
+          : MovementKind.personal;
+}
+
 /// Datos del hogar en vivo. Se suscribe a todas las colecciones y avisa a
 /// la UI cuando algo cambia (incluidos los cambios que hace la pareja).
 class HouseholdState extends ChangeNotifier {
@@ -30,6 +48,7 @@ class HouseholdState extends ChangeNotifier {
       repo.watchBudgets(hid).listen((v) => _loaded('budgets', () => budgets = v), onError: ignore),
       repo.watchGoals(hid).listen((v) => _loaded('goals', () => goals = v), onError: ignore),
       repo.watchDeletions(hid).listen(_onDeletions, onError: ignore),
+      repo.watchFund(hid).listen((v) => _loaded('fund', () => fund = v), onError: ignore),
     ]);
   }
 
@@ -45,7 +64,7 @@ class HouseholdState extends ChangeNotifier {
 
   static const _streams = {
     'household', 'expenses', 'recurring', 'incomes', 'settlements', 'budgets', 'goals',
-    'deletions',
+    'deletions', 'fund',
   };
   final _loadedStreams = <String>{};
 
@@ -227,6 +246,50 @@ class HouseholdState extends ChangeNotifier {
           if (x.createdBy == me && !x.isConfirmed) x,
       ];
 
+  // ------------------------------------------------------ Fondo común
+
+  bool get fundEnabled => household?.fundEnabled ?? false;
+
+  FundStatus fundStatusFor(Currency c, [YearMonth? m]) => fundStatus(
+        month: m ?? month,
+        currency: c,
+        movements: fund,
+        expenses: expenses,
+        recurring: recurring,
+      );
+
+  /// Monedas con movimiento en el fondo; la principal siempre.
+  List<Currency> get fundCurrencies => {
+        mainCurrency,
+        for (final m in fund) m.currency,
+        for (final e in [...expenses, ...recurring])
+          if (e.fromFund) e.currency,
+      }.toList();
+
+  Future<void> setFundEnabled(bool v) => repo.setFundEnabled(hid, v);
+
+  /// Pone (o con [amount] negativo, saca) plata del fondo.
+  Future<void> moveFund({
+    required String memberId,
+    required int amount,
+    required Currency currency,
+    String note = '',
+  }) =>
+      repo.saveFundMovement(
+        hid,
+        FundMovement(
+          id: repo.newId(),
+          memberId: memberId,
+          amount: amount,
+          currency: currency,
+          date: DateTime.now(),
+          note: note,
+          createdBy: me,
+        ),
+      );
+
+  Future<void> deleteFundMovement(FundMovement m) => repo.deleteFundMovement(hid, m.id);
+
   // ------------------------------------------------------ Borrar gastos
 
   List<ExpenseBase> get _allExpenses => [...expenses, ...recurring];
@@ -312,6 +375,9 @@ class HouseholdState extends ChangeNotifier {
   List<Budget> budgets = [];
   List<Goal> goals = [];
 
+  /// Plata que entró y salió del fondo común, de lo más nuevo a lo más viejo.
+  List<FundMovement> fund = [];
+
   /// Registro de gastos borrados, del más nuevo al más viejo.
   List<DeletionRecord> deletions = [];
 
@@ -319,14 +385,18 @@ class HouseholdState extends ChangeNotifier {
   /// Quién pagó (null = todos).
   String? filterPayer;
 
-  /// true = solo compartidos, false = solo personales, null = todos.
-  bool? filterShared;
+  /// Tipo de gasto a mostrar (null = todos).
+  MovementKind? filterKind;
   GroupBy groupBy = GroupBy.day;
 
-  void setFilter({String? Function()? payer, bool? Function()? shared, GroupBy? group}) =>
+  void setFilter({
+    String? Function()? payer,
+    MovementKind? Function()? kind,
+    GroupBy? group,
+  }) =>
       _set(() {
         if (payer != null) filterPayer = payer();
-        if (shared != null) filterShared = shared();
+        if (kind != null) filterKind = kind();
         if (group != null) groupBy = group;
       });
 

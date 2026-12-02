@@ -43,7 +43,10 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
   late HouseholdState s;
   bool _initialized = false;
 
-  bool _shared = true;
+  /// De dónde sale la plata: fondo común, compartido o personal.
+  MovementKind _kind = MovementKind.shared;
+  bool get _shared => _kind != MovementKind.personal;
+  bool get _fund => _kind == MovementKind.fund;
   late Currency _currency;
   String _category = defaultCategories.first;
   int _catKey = 0;
@@ -76,11 +79,13 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
     _day = _recurring?.dayOfMonth ?? DateTime.now().day.clamp(1, 28);
     if (e == null) {
       _amount = TextEditingController();
+      // Con fondo común, lo más habitual es cargar compras de la casa.
+      if (s.fundEnabled) _kind = MovementKind.fund;
       // Si no hay ingresos cargados, arrancar con 50/50.
       if (s.incomes.every((i) => i.month != s.month)) _preset = _SplitPreset.equal;
       return;
     }
-    _shared = e.isShared;
+    _kind = MovementKind.of(e);
     _currency = e.currency;
     _category = e.category;
     _visible = e.visibleToPartner;
@@ -121,7 +126,8 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
     final amount = parseMoney(_amount.text)!;
     final desc = _desc.text.trim().isEmpty ? _category : _desc.text.trim();
     final paidBy = _shared ? _paidBy : s.me;
-    final split = _split;
+    // Lo del fondo no se reparte: ya es plata de los dos.
+    final split = _fund ? <String, double>{} : _split;
     if (_freq == _Frequency.monthly) {
       final r = _recurring;
       await s.repo.saveRecurring(
@@ -141,6 +147,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
           visibleToPartner: _visible,
           overrides: r?.overrides ?? const {},
           deleteRequest: r?.deleteRequest,
+          fromFund: _fund,
         ),
       );
     } else {
@@ -161,6 +168,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
               _freq == _Frequency.installments ? _firstInstallment : YearMonth.fromDate(_date),
           visibleToPartner: _visible,
           deleteRequest: _expense?.deleteRequest,
+          fromFund: _fund,
         ),
       );
     }
@@ -281,22 +289,41 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
               ),
               const SizedBox(height: 12),
             ],
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: true, label: Text('Compartido'), icon: Icon(Icons.people_outline)),
-                ButtonSegment(value: false, label: Text('Personal'), icon: Icon(Icons.person_outline)),
+            Text('¿De dónde sale la plata?', style: t.titleSmall),
+            const SizedBox(height: 8),
+            SegmentedButton<MovementKind>(
+              showSelectedIcon: false,
+              segments: [
+                if (s.fundEnabled || _fund)
+                  const ButtonSegment(value: MovementKind.fund, label: Text('Fondo')),
+                const ButtonSegment(value: MovementKind.shared, label: Text('Compartido')),
+                // Un gasto compartido no pasa a personal: se borra (y queda
+                // en el registro de borrados) y se carga de nuevo.
+                ButtonSegment(
+                    value: MovementKind.personal,
+                    label: const Text('Personal'),
+                    enabled: !_lockShared),
               ],
-              selected: {_shared},
-              // Un gasto compartido no pasa a personal: se borra (y queda en
-              // el registro de borrados) y se carga de nuevo.
-              onSelectionChanged: _lockShared ? null : (v) => setState(() => _shared = v.first),
+              selected: {_kind},
+              onSelectionChanged: (v) => setState(() => _kind = v.first),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                switch (_kind) {
+                  MovementKind.fund => 'Se descuenta del fondo común. No genera deudas entre ustedes.',
+                  MovementKind.shared => 'Lo pagó uno y se reparte entre los dos: '
+                      'el otro le debe su parte.',
+                  MovementKind.personal => 'Sale de la plata de quien lo carga.',
+                },
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             ),
             if (_lockShared)
               Padding(
-                padding: const EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.only(top: 4),
                 child: Text(
-                  'Un gasto compartido no se puede pasar a personal. Si hace falta, borralo y '
-                  'cargalo de nuevo.',
+                  'No se puede pasar a personal: si hace falta, borralo y cargalo de nuevo.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
@@ -342,7 +369,17 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
                 });
               },
             ),
-            if (_shared && partner != null) ...[
+            if (_fund) ...[
+              if (partner != null) ...[
+                const SizedBox(height: 20),
+                Text('¿Quién hizo la compra?', style: t.titleSmall),
+                const SizedBox(height: 8),
+                MemberPicker(value: _paidBy, onChanged: (v) => setState(() => _paidBy = v)),
+              ],
+              const SizedBox(height: 12),
+              _fundBalanceNote(),
+            ],
+            if (_shared && !_fund && partner != null) ...[
               const SizedBox(height: 20),
               Text('¿Quién pagó?', style: t.titleSmall),
               const SizedBox(height: 8),
@@ -423,9 +460,32 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
             ? 'Según ingresos (${formatPercent(prop[s.me] ?? 50)} / ${formatPercent(prop[partner.id] ?? 50)})'
             : 'Según ingresos (sin datos)',
       ),
-      chip(_SplitPreset.allMe, 'Todo mío'),
-      chip(_SplitPreset.allPartner, 'Todo de ${partner.name}'),
+      chip(_SplitPreset.allMe, 'Me hago cargo yo'),
+      chip(_SplitPreset.allPartner, 'Se hace cargo ${partner.name}'),
       chip(_SplitPreset.custom, 'Personalizado'),
+    ]);
+  }
+
+  /// Saldo del fondo antes de este gasto, para saber si alcanza.
+  Widget _fundBalanceNote() {
+    final f = s.fundStatusFor(_currency, s.month);
+    final scheme = Theme.of(context).colorScheme;
+    final negative = f.balance < 0;
+    return Row(children: [
+      Icon(negative ? Icons.warning_amber_outlined : Icons.savings_outlined,
+          size: 18, color: negative ? scheme.error : scheme.onSurfaceVariant),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(
+          negative
+              ? 'El fondo está en rojo: faltan ${formatMoney(-f.balance, _currency, compact: true)}.'
+              : 'Hay ${formatMoney(f.balance, _currency, compact: true)} en el fondo.',
+          style: Theme.of(context)
+              .textTheme
+              .bodySmall
+              ?.copyWith(color: negative ? scheme.error : scheme.onSurfaceVariant),
+        ),
+      ),
     ]);
   }
 

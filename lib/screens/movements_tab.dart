@@ -88,15 +88,23 @@ class MovementsTab extends StatelessWidget {
     final charges = all
         .where((c) =>
             (s.filterPayer == null || c.paidBy == s.filterPayer) &&
-            (s.filterShared == null || c.isShared == s.filterShared))
+            (s.filterKind == null || MovementKind.of(c.source) == s.filterKind))
         .toList();
-    final filtering = s.filterPayer != null || s.filterShared != null;
-    final incomes = s.filterShared != null
+    final filtering = s.filterPayer != null || s.filterKind != null;
+    final incomes = s.filterKind != null
         ? <Income>[]
         : s.incomes
             .where((i) =>
                 i.month == s.month && (s.filterPayer == null || i.memberId == s.filterPayer))
             .toList();
+    // Plata que se puso o se sacó del fondo este mes.
+    final fundMoves = (s.filterKind == null || s.filterKind == MovementKind.fund)
+        ? s.fund
+            .where((m) =>
+                YearMonth.fromDate(m.date) == s.month &&
+                (s.filterPayer == null || m.memberId == s.filterPayer))
+            .toList()
+        : <FundMovement>[];
     final settlements = filtering
         ? <Settlement>[]
         : (s.settlements.where((x) => YearMonth.fromDate(x.date) == s.month).toList()
@@ -107,7 +115,11 @@ class MovementsTab extends StatelessWidget {
         ? <RecurringExpense>[]
         : s.recurring.where((r) => r.activeIn(s.month) && r.amountIn(s.month) <= 0).toList();
 
-    final empty = charges.isEmpty && incomes.isEmpty && settlements.isEmpty && skipped.isEmpty;
+    final empty = charges.isEmpty &&
+        incomes.isEmpty &&
+        settlements.isEmpty &&
+        skipped.isEmpty &&
+        fundMoves.isEmpty;
 
     return Column(
       children: [
@@ -147,7 +159,7 @@ class MovementsTab extends StatelessWidget {
                       const SizedBox(height: 4),
                       if (filtering && all.isNotEmpty)
                         TextButton(
-                          onPressed: () => s.setFilter(payer: () => null, shared: () => null),
+                          onPressed: () => s.setFilter(payer: () => null, kind: () => null),
                           child: const Text('Quitar filtros'),
                         )
                       else
@@ -167,6 +179,10 @@ class MovementsTab extends StatelessWidget {
                       trailing: const Icon(Icons.money_off),
                       onTap: () => _recurringOptions(context, r, s.month),
                     ),
+                ],
+                if (fundMoves.isNotEmpty) ...[
+                  const SectionHeader('Fondo común'),
+                  for (final m in fundMoves) FundMovementTile(m),
                 ],
                 if (incomes.isNotEmpty) ...[
                   const SectionHeader('Ingresos'),
@@ -278,17 +294,18 @@ class _FilterBar extends StatelessWidget {
             ),
             gap(),
           ],
-          FilterChip(
-            label: const Text('Compartidos'),
-            selected: s.filterShared == true,
-            onSelected: (on) => s.setFilter(shared: () => on ? true : null),
-          ),
-          gap(),
-          FilterChip(
-            label: const Text('Personales'),
-            selected: s.filterShared == false,
-            onSelected: (on) => s.setFilter(shared: () => on ? false : null),
-          ),
+          for (final (kind, label) in [
+            if (s.fundEnabled) (MovementKind.fund, 'Del fondo'),
+            (MovementKind.shared, 'Compartidos'),
+            (MovementKind.personal, 'Personales'),
+          ]) ...[
+            FilterChip(
+              label: Text(label),
+              selected: s.filterKind == kind,
+              onSelected: (on) => s.setFilter(kind: () => on ? kind : null),
+            ),
+            gap(),
+          ],
         ],
       ),
     );
@@ -309,16 +326,17 @@ class ChargeTile extends StatelessWidget {
     final e = c.source;
     final tags = <String>[
       if (showDay) 'Día ${_day(c)}',
-      if (showPayer) 'Pagó ${s.nameOf(e.paidBy)}',
+      if (showPayer) e.fromFund ? 'Compró ${s.nameOf(e.paidBy)}' : 'Pagó ${s.nameOf(e.paidBy)}',
+      if (e.fromFund) 'Del fondo',
       if (!e.isShared) 'Personal',
       if (!e.isShared && e.paidBy == s.me && !isPublic(e, s.household?.member(s.me))) 'Privado',
       if (c.totalInstallments > 1) 'Cuota ${c.installment}/${c.totalInstallments}',
       if (c.recurring) c.adjusted ? 'Fijo mensual · ajustado' : 'Fijo mensual',
       if (e.deleteRequest != null) 'Borrado pedido',
     ];
-    final myShare = e.isShared ? shareAmounts(c.amount, e.split)[s.me] : null;
+    final myShare = e.isShared && !e.fromFund ? shareAmounts(c.amount, e.split)[s.me] : null;
     return ListTile(
-      leading: CategoryAvatar(e.category, personal: !e.isShared),
+      leading: CategoryAvatar(e.category, personal: !e.isShared, fund: e.fromFund),
       title: Text(e.description, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(tags.join(' · ')),
       trailing: TrailingAmount(
@@ -451,4 +469,51 @@ void _recurringOptions(BuildContext context, RecurringExpense r, YearMonth month
       ]),
     ),
   );
+}
+
+/// Renglón de plata que entra (o sale) del fondo común.
+class FundMovementTile extends StatelessWidget {
+  const FundMovementTile(this.m, {super.key});
+  final FundMovement m;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = HouseholdScope.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final who = s.nameOf(m.memberId);
+    final title = m.isWithdrawal
+        ? (m.memberId == s.me ? 'Sacaste del fondo' : '$who sacó del fondo')
+        : (m.memberId == s.me ? 'Pusiste en el fondo' : '$who puso en el fondo');
+    return ListTile(
+      leading: CircleAvatar(
+        radius: 22,
+        backgroundColor: scheme.secondaryContainer,
+        foregroundColor: scheme.onSecondaryContainer,
+        child: Icon(m.isWithdrawal ? Icons.outbox_outlined : Icons.savings_outlined, size: 22),
+      ),
+      title: Text(title),
+      subtitle: Text([formatDate(m.date), if (m.note.isNotEmpty) m.note].join(' · ')),
+      trailing: TrailingAmount(
+          '${m.isWithdrawal ? '− ' : '+ '}${formatMoney(m.amount.abs(), m.currency)}'),
+      onTap: m.createdBy == s.me
+          ? () async {
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('¿Borrar este movimiento del fondo?'),
+                  content: Text('$title ${formatMoney(m.amount.abs(), m.currency)} '
+                      'el ${formatDate(m.date)}.'),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(ctx, true), child: const Text('Borrar')),
+                  ],
+                ),
+              );
+              if (ok == true && context.mounted) guard(context, s.deleteFundMovement(m));
+            }
+          : null,
+    );
+  }
 }

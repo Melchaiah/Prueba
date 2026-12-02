@@ -27,6 +27,9 @@ class Charge {
 
   Currency get currency => source.currency;
   bool get isShared => source.isShared;
+
+  /// Sale del fondo común (no genera deudas entre ustedes).
+  bool get fromFund => source.fromFund;
   String get category => source.category;
   String get paidBy => source.paidBy;
 }
@@ -148,7 +151,8 @@ Map<Currency, Map<String, int>> computeBalances({
       result.putIfAbsent(c, () => {for (final id in memberIds) id: 0});
 
   for (final c in charges) {
-    if (!c.isShared) continue;
+    // Lo personal no se comparte y lo del fondo ya está pagado entre los dos.
+    if (!c.isShared || c.fromFund) continue;
     final net = forCurrency(c.currency);
     net[c.paidBy] = (net[c.paidBy] ?? 0) + c.amount;
     shareAmounts(c.amount, c.source.split).forEach((id, owed) {
@@ -228,6 +232,9 @@ class MonthSummary {
   /// Ingresos de cada uno.
   final Map<Currency, Map<String, int>> income;
 
+  /// Parte del gasto compartido que salió del fondo común.
+  final Map<Currency, int> fromFund;
+
   const MonthSummary({
     required this.sharedTotal,
     required this.sharedByCategory,
@@ -235,6 +242,7 @@ class MonthSummary {
     required this.shareOfShared,
     required this.personal,
     required this.income,
+    this.fromFund = const {},
   });
 }
 
@@ -249,6 +257,7 @@ MonthSummary summarizeMonth({
   final share = <Currency, Map<String, int>>{};
   final personal = <Currency, Map<String, int>>{};
   final income = <Currency, Map<String, int>>{};
+  final fund = <Currency, int>{};
 
   void addTo(Map<Currency, Map<String, int>> m, Currency c, String k, int v) {
     final inner = m.putIfAbsent(c, () => {});
@@ -258,8 +267,14 @@ MonthSummary summarizeMonth({
   for (final c in charges) {
     if (c.month != month) continue;
     if (c.isShared) {
+      // Los gastos del fondo cuentan como gasto de la casa (y para los
+      // presupuestos), pero no los pagó ninguno de los dos de su bolsillo.
       sharedTotal[c.currency] = (sharedTotal[c.currency] ?? 0) + c.amount;
       addTo(byCat, c.currency, c.category, c.amount);
+      if (c.fromFund) {
+        fund[c.currency] = (fund[c.currency] ?? 0) + c.amount;
+        continue;
+      }
       addTo(paid, c.currency, c.paidBy, c.amount);
       shareAmounts(c.amount, c.source.split)
           .forEach((id, v) => addTo(share, c.currency, id, v));
@@ -277,7 +292,67 @@ MonthSummary summarizeMonth({
     shareOfShared: share,
     personal: personal,
     income: income,
+    fromFund: fund,
   );
+}
+
+/// Cómo está el fondo común en un mes y una moneda. El saldo se arrastra:
+/// lo que sobra un mes queda para el siguiente.
+class FundStatus {
+  final Currency currency;
+
+  /// Saldo al empezar el mes.
+  final int opening;
+
+  /// Lo que se puso este mes (menos lo que se sacó), por persona.
+  final Map<String, int> putBy;
+
+  /// Lo que se gastó del fondo este mes, por quién hizo la compra.
+  final Map<String, int> spentBy;
+
+  const FundStatus({
+    required this.currency,
+    required this.opening,
+    required this.putBy,
+    required this.spentBy,
+  });
+
+  int get put => putBy.values.fold(0, (a, b) => a + b);
+  int get spent => spentBy.values.fold(0, (a, b) => a + b);
+
+  /// Saldo al terminar el mes (o hoy, si es el mes en curso). Negativo =
+  /// se gastó más de lo que había.
+  int get balance => opening + put - spent;
+}
+
+FundStatus fundStatus({
+  required YearMonth month,
+  required Currency currency,
+  required Iterable<FundMovement> movements,
+  required Iterable<Expense> expenses,
+  required Iterable<RecurringExpense> recurring,
+}) {
+  var opening = 0;
+  final putBy = <String, int>{};
+  for (final m in movements) {
+    if (m.currency != currency) continue;
+    final ym = YearMonth.fromDate(m.date);
+    if (ym < month) {
+      opening += m.amount;
+    } else if (ym == month) {
+      putBy[m.memberId] = (putBy[m.memberId] ?? 0) + m.amount;
+    }
+  }
+  final spentBy = <String, int>{};
+  for (final c in chargesUpTo(month, expenses, recurring)) {
+    if (!c.fromFund || c.currency != currency) continue;
+    if (c.month < month) {
+      opening -= c.amount;
+    } else {
+      spentBy[c.paidBy] = (spentBy[c.paidBy] ?? 0) + c.amount;
+    }
+  }
+  return FundStatus(currency: currency, opening: opening, putBy: putBy, spentBy: spentBy);
 }
 
 /// Gasto compartido de cada mes en [currency], para ver la evolución.

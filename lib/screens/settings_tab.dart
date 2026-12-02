@@ -220,6 +220,20 @@ class SettingsTab extends StatelessWidget {
           onChanged: (v) => savePrefs(prefs.copyWith(showDecimals: v)),
         ),
 
+        // ---------------------------------------------------- Fondo común
+        const SectionHeader('Fondo común'),
+        SwitchListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+          secondary: const Icon(Icons.savings_outlined),
+          title: const Text('Usar un fondo común'),
+          subtitle: const Text(
+              'Una bolsa de plata para los gastos de la casa (mercadería, limpieza…). '
+              'Uno o los dos ponen plata, y las compras de la casa se descuentan de ahí '
+              'sin generar deudas entre ustedes.'),
+          value: h.fundEnabled,
+          onChanged: (v) => guard(context, s.setFundEnabled(v)),
+        ),
+
         // ---------------------------------------------------------- Avisos
         const SectionHeader('Avisos'),
         ListTile(

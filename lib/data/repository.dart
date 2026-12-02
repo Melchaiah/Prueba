@@ -39,6 +39,7 @@ abstract class Repository {
   Future<void> setCurrencies(String householdId, List<Currency> currencies);
   Future<void> setCategories(String householdId, List<String> customCategories);
   Future<void> setFx(String householdId, FxSettings fx);
+  Future<void> setFundEnabled(String householdId, bool enabled);
 
   /// Cotización del dólar según [source] (que no sea manual).
   Future<FxQuote> fetchUsdRate(FxSource source);
@@ -87,6 +88,11 @@ abstract class Repository {
   Future<void> setSettlementStatus(String householdId, String id, SettlementStatus status);
   Future<void> saveBudget(String householdId, Budget b);
   Future<void> deleteBudget(String householdId, String id);
+
+  /// Plata que entra y sale del fondo común.
+  Stream<List<FundMovement>> watchFund(String householdId);
+  Future<void> saveFundMovement(String householdId, FundMovement m);
+  Future<void> deleteFundMovement(String householdId, String id);
 
   Stream<List<Goal>> watchGoals(String householdId);
   Future<void> saveGoal(String householdId, Goal g);

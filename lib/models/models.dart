@@ -262,6 +262,9 @@ class Household {
   final List<String> customCategories;
   final FxSettings fx;
 
+  /// Usan un fondo común para los gastos de la casa.
+  final bool fundEnabled;
+
   const Household({
     required this.id,
     required this.name,
@@ -272,6 +275,7 @@ class Household {
     this.plan = 'free',
     this.customCategories = const [],
     this.fx = const FxSettings(),
+    this.fundEnabled = false,
   });
 
   /// Todas las categorías: las de la app, las propias y "Otros" al final.
@@ -289,6 +293,7 @@ class Household {
     WipeRequest? Function()? wipe,
     List<String>? customCategories,
     FxSettings? fx,
+    bool? fundEnabled,
   }) =>
       Household(
         id: id,
@@ -300,6 +305,7 @@ class Household {
         wipe: wipe != null ? wipe() : this.wipe,
         customCategories: customCategories ?? this.customCategories,
         fx: fx ?? this.fx,
+        fundEnabled: fundEnabled ?? this.fundEnabled,
       );
 
   Member? member(String id) {
@@ -326,6 +332,7 @@ const defaultCategories = <String>[
   'Salud',
   'Ropa',
   'Hogar',
+  'Limpieza',
   'Suscripciones',
   'Educación',
   'Regalos',
@@ -368,6 +375,11 @@ abstract class ExpenseBase {
   /// Quién lo guardó por última vez (null en gastos viejos). Lo completa el
   /// repositorio al guardar.
   String? get updatedBy;
+
+  /// Sale del fondo común: no genera deudas entre ustedes, descuenta del
+  /// fondo. Se guarda como compartido (lo ven los dos) y [paidBy] es quién
+  /// hizo la compra.
+  bool get fromFund;
 }
 
 class Expense implements ExpenseBase {
@@ -400,6 +412,8 @@ class Expense implements ExpenseBase {
   final DeleteRequest? deleteRequest;
   @override
   final String? updatedBy;
+  @override
+  final bool fromFund;
 
   const Expense({
     required this.id,
@@ -416,6 +430,7 @@ class Expense implements ExpenseBase {
     this.visibleToPartner = true,
     this.deleteRequest,
     this.updatedBy,
+    this.fromFund = false,
   });
 
   YearMonth get lastInstallment => firstInstallment.add(installments - 1);
@@ -435,6 +450,7 @@ class Expense implements ExpenseBase {
         visibleToPartner: visibleToPartner,
         deleteRequest: deleteRequest != null ? deleteRequest() : this.deleteRequest,
         updatedBy: updatedBy ?? this.updatedBy,
+        fromFund: fromFund,
       );
 
   Map<String, dynamic> toMap() => {
@@ -452,6 +468,7 @@ class Expense implements ExpenseBase {
         'visibleToPartner': visibleToPartner,
         'deleteRequest': deleteRequest?.toMap(),
         'updatedBy': updatedBy,
+        'fromFund': fromFund,
       };
 
   factory Expense.fromMap(String id, Map<String, dynamic> m) => Expense(
@@ -469,6 +486,7 @@ class Expense implements ExpenseBase {
         visibleToPartner: m['visibleToPartner'] as bool? ?? true,
         deleteRequest: DeleteRequest.fromMap(m['deleteRequest']),
         updatedBy: m['updatedBy'] as String?,
+        fromFund: m['fromFund'] as bool? ?? false,
       );
 }
 
@@ -505,6 +523,8 @@ class RecurringExpense implements ExpenseBase {
   final DeleteRequest? deleteRequest;
   @override
   final String? updatedBy;
+  @override
+  final bool fromFund;
 
   const RecurringExpense({
     required this.id,
@@ -522,6 +542,7 @@ class RecurringExpense implements ExpenseBase {
     this.overrides = const {},
     this.deleteRequest,
     this.updatedBy,
+    this.fromFund = false,
   });
 
   bool activeIn(YearMonth m) => m >= start && (end == null || m <= end!);
@@ -562,6 +583,7 @@ class RecurringExpense implements ExpenseBase {
         overrides: overrides ?? this.overrides,
         deleteRequest: deleteRequest != null ? deleteRequest() : this.deleteRequest,
         updatedBy: updatedBy ?? this.updatedBy,
+        fromFund: fromFund,
       );
 
   Map<String, dynamic> toMap() => {
@@ -579,6 +601,7 @@ class RecurringExpense implements ExpenseBase {
         'overrides': {for (final e in overrides.entries) e.key.key: e.value},
         'deleteRequest': deleteRequest?.toMap(),
         'updatedBy': updatedBy,
+        'fromFund': fromFund,
       };
 
   factory RecurringExpense.fromMap(String id, Map<String, dynamic> m) =>
@@ -601,6 +624,7 @@ class RecurringExpense implements ExpenseBase {
         },
         deleteRequest: DeleteRequest.fromMap(m['deleteRequest']),
         updatedBy: m['updatedBy'] as String?,
+        fromFund: m['fromFund'] as bool? ?? false,
       );
 }
 
@@ -826,6 +850,53 @@ class DeletionRecord {
 
   DeletionRecord markRestored(String by, DateTime at) => DeletionRecord.fromMap(
       id, {...toMap(), 'restoredBy': by, 'restoredAt': at.millisecondsSinceEpoch});
+}
+
+/// Plata que entra al fondo común (o sale, si [amount] es negativo: por
+/// ejemplo, devolver lo que sobró).
+class FundMovement {
+  final String id;
+
+  /// De quién es la plata que entra (o a quién vuelve si sale).
+  final String memberId;
+  final int amount; // centavos
+  final Currency currency;
+  final DateTime date;
+  final String note;
+
+  /// Quién lo cargó (solo esa persona lo puede editar o borrar).
+  final String createdBy;
+
+  const FundMovement({
+    required this.id,
+    required this.memberId,
+    required this.amount,
+    required this.currency,
+    required this.date,
+    this.note = '',
+    required this.createdBy,
+  });
+
+  bool get isWithdrawal => amount < 0;
+
+  Map<String, dynamic> toMap() => {
+        'memberId': memberId,
+        'amount': amount,
+        'currency': currency.code,
+        'date': date.millisecondsSinceEpoch,
+        'note': note,
+        'createdBy': createdBy,
+      };
+
+  factory FundMovement.fromMap(String id, Map<String, dynamic> m) => FundMovement(
+        id: id,
+        memberId: m['memberId'] as String,
+        amount: (m['amount'] as num).toInt(),
+        currency: Currency.parse(m['currency'] as String?),
+        date: DateTime.fromMillisecondsSinceEpoch((m['date'] as num).toInt()),
+        note: m['note'] as String? ?? '',
+        createdBy: m['createdBy'] as String? ?? m['memberId'] as String,
+      );
 }
 
 /// Tope mensual de gasto compartido para una categoría.

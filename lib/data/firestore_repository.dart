@@ -15,13 +15,15 @@ import 'repository.dart';
 ///   users/{uid}                         {name, householdId, households: {hid: nombre}, prefs}
 ///   invites/{codigo}                    {householdId, householdName, createdBy}
 ///   households/{hid}                    {name, memberIds, members: {uid: {name, privacy}},
-///                                        currencies, wipe, plan, categories, fx}
+///                                        currencies, wipe, plan, categories, fx,
+///                                        fundEnabled}
 ///   households/{hid}/expenses/{id}      Expense + {public}
 ///   households/{hid}/recurring/{id}     RecurringExpense + {public}
 ///   households/{hid}/incomes/{id}
 ///   households/{hid}/settlements/{id}
 ///   households/{hid}/budgets/{id}
 ///   households/{hid}/goals/{id}
+///   households/{hid}/fund/{id}             plata que entra o sale del fondo común
 ///   households/{hid}/deletions/{col_id}  registro de gastos borrados
 ///
 /// La privacidad se aplica en el servidor (ver firestore.rules): un gasto con
@@ -153,6 +155,7 @@ class FirestoreRepository implements Repository {
       wipe: WipeRequest.fromMap(d['wipe'] as Map?),
       customCategories: [for (final c in d['categories'] as List? ?? []) c as String],
       fx: FxSettings.fromMap(d['fx'] as Map?),
+      fundEnabled: d['fundEnabled'] as bool? ?? false,
       currencies: () {
         final list = [for (final c in d['currencies'] as List? ?? []) Currency.parse(c as String?)];
         return list.isEmpty ? defaultCurrencies : list;
@@ -206,6 +209,10 @@ class FirestoreRepository implements Repository {
       _household(hid).update({'categories': customCategories});
 
   @override
+  Future<void> setFundEnabled(String hid, bool enabled) =>
+      _household(hid).update({'fundEnabled': enabled});
+
+  @override
   Future<void> setFx(String hid, FxSettings fx) => _household(hid).update({'fx': fx.toMap()});
 
   @override
@@ -245,6 +252,7 @@ class FirestoreRepository implements Repository {
       'incomes',
       'settlements',
       'deletions',
+      'fund',
       if (scope == WipeScope.all) ...['budgets', 'goals'],
     ]) {
       refs.addAll((await _col(hid, col).get()).docs.map((d) => d.reference));
@@ -390,6 +398,15 @@ class FirestoreRepository implements Repository {
   Future<void> saveBudget(String hid, Budget b) => _col(hid, 'budgets').doc(b.id).set(b.toMap());
   @override
   Future<void> deleteBudget(String hid, String id) => _col(hid, 'budgets').doc(id).delete();
+
+  @override
+  Stream<List<FundMovement>> watchFund(String hid) => _all(hid, 'fund', FundMovement.fromMap)
+      .map((l) => l..sort((a, b) => b.date.compareTo(a.date)));
+  @override
+  Future<void> saveFundMovement(String hid, FundMovement m) =>
+      _col(hid, 'fund').doc(m.id).set(m.toMap());
+  @override
+  Future<void> deleteFundMovement(String hid, String id) => _col(hid, 'fund').doc(id).delete();
 
   @override
   Stream<List<Goal>> watchGoals(String hid) => _all(hid, 'goals', Goal.fromMap);

@@ -15,6 +15,14 @@ y ven todo sincronizado en tiempo real.
 - **Gastos compartidos o personales**. Los personales no afectan el saldo entre ustedes.
 - **Reparto elegido en cada gasto**: 50/50, según ingresos del mes (ej. 60/40),
   todo de uno, o un porcentaje personalizado.
+- **Fondo común** (opcional, se activa en Ajustes): una bolsa de plata para los gastos
+  de la casa. Cualquiera de los dos pone plata (queda registrado quién) y cada gasto dice
+  de dónde sale: **del fondo** (descuenta del fondo, no genera deudas, se ve quién hizo la
+  compra), **compartido** (lo pagó uno y se reparte) o **personal**. Lo que sobra pasa al
+  mes siguiente; si se gasta de más, el fondo queda en rojo. Los gastos del fondo cuentan
+  para los presupuestos.
+- **"Me hago cargo yo"**: un gasto que pagó la pareja (por ejemplo, con su tarjeta en
+  cuotas) puede quedar a cargo de uno; cada cuota suma a lo que le debe.
 - **Saldo "quién le debe a quién"**, separado por moneda, y registro de pagos para saldar.
 - **Pagos confirmados por los dos**: al tocar "Saldar" el pago queda pendiente hasta que
   la otra persona lo confirma desde su celular (o lo rechaza). Mientras tanto no cuenta

@@ -35,6 +35,7 @@ class MemoryRepository implements Repository {
   final Map<String, Map<String, Budget>> _budgets = {};
   final Map<String, Map<String, Goal>> _goals = {};
   final Map<String, Map<String, DeletionRecord>> _deletions = {};
+  final Map<String, Map<String, FundMovement>> _fund = {};
 
   /// Emite el valor actual y lo vuelve a emitir con cada cambio.
   Stream<T> _watch<T>(T Function() read) {
@@ -122,6 +123,7 @@ class MemoryRepository implements Repository {
       currencies: h.currencies,
       customCategories: h.customCategories,
       fx: h.fx,
+      fundEnabled: h.fundEnabled,
     );
     _userHouseholds.putIfAbsent(u.id, () => {})[id] = h.name;
     _user = _mk(u.id, u.name, id);
@@ -151,6 +153,12 @@ class MemoryRepository implements Repository {
   Future<void> setCategories(String householdId, List<String> customCategories) async {
     _households[householdId] =
         _households[householdId]!.copyWith(customCategories: customCategories);
+    _notify();
+  }
+
+  @override
+  Future<void> setFundEnabled(String householdId, bool enabled) async {
+    _households[householdId] = _households[householdId]!.copyWith(fundEnabled: enabled);
     _notify();
   }
 
@@ -195,6 +203,7 @@ class MemoryRepository implements Repository {
     _incomes[hid]?.clear();
     _settlements[hid]?.clear();
     _deletions[hid]?.clear();
+    _fund[hid]?.clear();
     if (scope == WipeScope.all) {
       _recurring[hid]?.removeWhere((_, e) => mine(e));
       _budgets[hid]?.clear();
@@ -315,6 +324,15 @@ class MemoryRepository implements Repository {
   Future<void> deleteBudget(String hid, String id) => _del(_budgets, hid, id);
 
   @override
+  Stream<List<FundMovement>> watchFund(String hid) => _watch(() =>
+      (_fund[hid]?.values ?? const <FundMovement>[]).toList()
+        ..sort((a, b) => b.date.compareTo(a.date)));
+  @override
+  Future<void> saveFundMovement(String hid, FundMovement m) => _put(_fund, hid, m.id, m);
+  @override
+  Future<void> deleteFundMovement(String hid, String id) => _del(_fund, hid, id);
+
+  @override
   Stream<List<Goal>> watchGoals(String hid) =>
       _watch(() => (_goals[hid]?.values ?? const <Goal>[]).toList());
   @override
@@ -334,7 +352,7 @@ class MemoryRepository implements Repository {
     _userHouseholds[a] = {hid: 'Casa'};
     _userHouseholds[b] = {hid: 'Casa'};
     _user = _mk(a, 'Ana', hid);
-    _households[hid] = const Household(id: hid, name: 'Casa', members: [
+    _households[hid] = const Household(id: hid, name: 'Casa', fundEnabled: true, members: [
       Member(id: a, name: 'Ana'),
       Member(id: b, name: 'Juan', privacy: PrivacyMode.perExpense),
     ]);
@@ -374,6 +392,14 @@ class MemoryRepository implements Repository {
     _deletions[hid] = {
       'expenses_d1': DeletionRecord.of(borrado, deletedBy: b, at: today.subtract(const Duration(days: 2))),
     };
+    // Ana le da plata a Juan para las compras de la casa.
+    _fund[hid] = {
+      'f1': FundMovement(id: 'f1', memberId: a, amount: 30000000, currency: Currency.ars, date: DateTime(now.year, now.month, 1), note: 'Para la casa', createdBy: a),
+    };
+    _expenses[hid]!.addAll({
+      'k1': Expense(id: 'k1', description: 'Verdulería', category: 'Supermercado', amount: 1250000, currency: Currency.ars, date: today, paidBy: b, isShared: true, split: const {}, firstInstallment: now, fromFund: true),
+      'k2': Expense(id: 'k2', description: 'Artículos de limpieza', category: 'Limpieza', amount: 1800000, currency: Currency.ars, date: today.subtract(const Duration(days: 1)), paidBy: b, isShared: true, split: const {}, firstInstallment: now, fromFund: true),
+    });
     _budgets[hid] = {
       'b1': const Budget(id: 'b1', category: 'Supermercado', limit: 40000000, currency: Currency.ars),
       'b2': const Budget(id: 'b2', category: 'Salidas', limit: 5000000, currency: Currency.ars),

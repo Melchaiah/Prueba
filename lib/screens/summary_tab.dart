@@ -6,6 +6,7 @@ import '../logic/money.dart';
 import '../models/models.dart';
 import '../widgets/common.dart';
 import 'dialogs.dart';
+import 'fund_screen.dart';
 import 'goals.dart';
 import 'movements_tab.dart' show openCategoryDetail;
 
@@ -38,6 +39,8 @@ class SummaryTab extends StatelessWidget {
                 if (s.deleteRequestsToAnswer.isNotEmpty || s.myDeleteRequests.isNotEmpty)
                   _DeleteRequestsInbox(s),
                 _BalanceCard(s),
+                if (s.fundEnabled)
+                  for (final c in s.fundCurrencies) FundCard(s.fundStatusFor(c)),
                 for (final c in used)
                   if (c == s.mainCurrency || summary.income.containsKey(c))
                     _PeopleCard(s, summary, c),
@@ -314,7 +317,10 @@ class _PeopleCard extends StatelessWidget {
     final withTotal = ids.length > 1;
 
     int inc(String id) => income[id] ?? 0;
-    int spent(String id) => (share[id] ?? 0) + (personal[id] ?? 0);
+    // Lo que cada uno puso en el fondo común este mes (sale de su bolsillo).
+    final fundPut = s.fundEnabled ? s.fundStatusFor(c).putBy : const <String, int>{};
+    final showFund = s.fundEnabled && fundPut.values.any((v) => v != 0);
+    int spent(String id) => (share[id] ?? 0) + (personal[id] ?? 0) + (fundPut[id] ?? 0);
     int left(String id) => inc(id) - spent(id);
     int sum(int Function(String) f) => ids.fold(0, (a, id) => a + f(id));
     // El símbolo de la moneda va una sola vez, en el encabezado, para que
@@ -414,7 +420,11 @@ class _PeopleCard extends StatelessWidget {
                     total: money(sum((id) => share[id] ?? 0))),
                 row('Personales', (id) => money(personal[id] ?? 0),
                     total: money(sum((id) => personal[id] ?? 0))),
-                row('Total\ngastado', (id) => money(spent(id)), total: money(sum(spent))),
+                if (showFund)
+                  row('Puso en el\nfondo', (id) => money(fundPut[id] ?? 0),
+                      total: money(sum((id) => fundPut[id] ?? 0))),
+                row(showFund ? 'Total que\nsalió' : 'Total\ngastado', (id) => money(spent(id)),
+                    total: money(sum(spent))),
                 row('Le queda', (id) => money(left(id)),
                     total: money(sum(left)),
                     strong: true,
@@ -479,6 +489,8 @@ class _SharedCard extends StatelessWidget {
           [
             for (final id in s.memberIds)
               '${id == s.me ? 'Pagaste' : '${s.nameOf(id)} pagó'} ${formatMoney(paid[id] ?? 0, c, compact: true)}',
+            if ((summary.fromFund[c] ?? 0) > 0)
+              'Del fondo ${formatMoney(summary.fromFund[c]!, c, compact: true)}',
           ].join(' · '),
           style: t.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
         ),
