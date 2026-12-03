@@ -84,8 +84,28 @@ class FirestoreRepository implements Repository {
     await _db.collection('users').doc(cred.user!.uid).set({'name': name});
   }
 
+  /// Token de avisos de este celular (se borra de la cuenta al salir).
+  String? _pushToken;
+
   @override
-  Future<void> signOut() => _auth.signOut();
+  Future<void> savePushToken(String token) async {
+    _pushToken = token;
+    await _db.collection('users').doc(_uid).set({
+      'fcmTokens': {token: DateTime.now().millisecondsSinceEpoch},
+    }, SetOptions(merge: true));
+  }
+
+  @override
+  Future<void> signOut() async {
+    // Que no le sigan llegando a este celular los avisos de esta cuenta.
+    final token = _pushToken;
+    if (token != null && _auth.currentUser != null) {
+      try {
+        await _db.collection('users').doc(_uid).update({'fcmTokens.$token': FieldValue.delete()});
+      } catch (_) {}
+    }
+    await _auth.signOut();
+  }
 
   Future<String> _myName() async {
     final d = await _db.collection('users').doc(_uid).get();
@@ -349,9 +369,11 @@ class FirestoreRepository implements Repository {
   @override
   Future<void> setDeleteRequest(String hid, ExpenseBase e, DeleteRequest? request) async {
     final col = e is RecurringExpense ? 'recurring' : 'expenses';
-    await _col(hid, col)
-        .doc(e.id)
-        .update({'deleteRequest': request?.toMap() ?? FieldValue.delete()});
+    await _col(hid, col).doc(e.id).update({
+      'deleteRequest': request?.toMap() ?? FieldValue.delete(),
+      // Quién cerró el pedido: si lo retiró quien lo pidió, no se avisa.
+      if (request == null) 'deleteRequestClosedBy': _uid,
+    });
   }
 
   @override

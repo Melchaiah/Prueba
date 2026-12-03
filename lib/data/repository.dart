@@ -49,6 +49,9 @@ abstract class Repository {
   Future<void> switchHousehold(String? id, {String? name});
   Future<void> savePrefs(UserPrefs prefs);
 
+  /// Guarda el token de avisos push de este celular en la cuenta.
+  Future<void> savePushToken(String token);
+
   // --- Borrado de datos ---
   /// Guarda (o quita, con null) el pedido de borrado del hogar.
   Future<void> setWipe(String householdId, WipeRequest? wipe);

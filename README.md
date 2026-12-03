@@ -36,9 +36,12 @@ y ven todo sincronizado en tiempo real.
   de Firestore no dejan borrar un gasto visible sin registrarlo. Desde el registro se
   puede restaurar un gasto. Los personales privados no entran. Un gasto compartido
   tampoco se puede pasar a personal (se borra y se carga de nuevo).
-- **Avisos en el celular** (gratis, sin servidor): pagos para confirmar, pagos confirmados
-  o rechazados, gastos nuevos o modificados por la pareja, pedidos de borrado, presupuestos al 80% o pasados y pedidos de
-  borrado. Llegan con la app abierta o en segundo plano; se pueden apagar en Ajustes.
+- **Avisos push**: llegan al instante aunque la app esté cerrada (pagos para confirmar,
+  confirmados o rechazados, gastos nuevos o modificados, pedidos de borrado, gastos
+  borrados, plata del fondo y pedidos de borrar datos). Los manda un servidor chico de
+  Firebase (`functions/`, Cloud Functions + Cloud Messaging; requiere el plan Blaze, con
+  este uso cuesta USD 0). Con la app abierta, la app muestra el mismo aviso y Android no
+  lo duplica. Los de presupuestos los calcula la app. Se pueden apagar en Ajustes.
 - **Ingresos** de cada uno por mes y una **tabla del mes** con ingresos, gastos y cuánto
   **le queda** a cada uno, más el total de los dos y el % del ingreso que se gastó.
 - **Gastos fijos mensuales** (alquiler, servicios, suscripciones) que se repiten solos.
@@ -107,6 +110,18 @@ flutter run -d chrome            # en el navegador
    # queda en build/app/outputs/flutter-apk/app-release.apk
    ```
 
+## Avisos push (servidor)
+
+1. Pasar el proyecto de Firebase al plan **Blaze** (pide tarjeta; con dos personas el uso
+   entra en la capa gratuita). Conviene crear una alerta de presupuesto de USD 1 en
+   Google Cloud › Facturación › Presupuestos y alertas.
+2. Firebase › Configuración del proyecto › Cuentas de servicio › **Generar nueva clave
+   privada**. A esa cuenta (`firebase-adminsdk-…`) darle el rol **Propietario** en Google
+   Cloud › IAM, para que pueda instalar las funciones.
+3. Guardar el contenido del JSON como secreto de GitHub **`FIREBASE_SERVICE_ACCOUNT`**.
+4. GitHub › Actions › **Instalar en Firebase** › Run workflow. Desde ahí, cada cambio en
+   `functions/` o en `firestore.rules` se instala solo (también las reglas).
+
 ## Estructura del código
 
 ```
@@ -145,8 +160,6 @@ Hoy todo es gratis, pero la base ya está:
 
 ## Ideas para próximas versiones
 
-- Avisos con la app cerrada (requiere Firebase Cloud Messaging + Cloud Functions, que
-  piden el plan Blaze de Firebase; dentro del uso gratuito no se cobra, pero exige tarjeta).
 - Recordatorio unos días antes de que venza un gasto fijo.
 - Exportar a Excel o PDF el resumen del mes.
 - Adjuntar foto del ticket.

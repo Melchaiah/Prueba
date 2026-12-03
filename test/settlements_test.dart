@@ -108,11 +108,14 @@ void main() {
     final state = HouseholdState(repo, ana, notifier: alerts);
     await settle();
 
-    // Juan carga una salida que pasa el tope de Salidas ($ 50.000; ya van $ 42.000).
+    // Juan carga (desde su celular) una salida que pasa el tope de Salidas
+    // ($ 50.000; ya van $ 42.000).
+    repo.switchToPartner();
     await repo.saveExpense(
       'demo',
       Expense(id: 'n1', description: 'Pizza', category: 'Salidas', amount: 2000000, currency: Currency.ars, date: DateTime.now(), paidBy: b, isShared: true, split: const {a: 50, b: 50}, firstInstallment: YearMonth.now()),
     );
+    repo.switchToPartner(); // vuelve a ser Ana
     await settle();
     final titles = alerts.shown.map((x) => x.$1).toList();
     expect(titles, contains('Juan cargó un gasto'));
@@ -130,6 +133,7 @@ void main() {
     // Con el aviso de gastos apagado, no se avisa.
     state.updateUser(AppUser(id: ana.id, name: ana.name, householdId: ana.householdId,
         households: ana.households, prefs: const UserPrefs(notifyExpenses: false)));
+    repo.switchToPartner();
     await repo.saveExpense(
       'demo',
       Expense(id: 'n3', description: 'Taxi', category: 'Transporte', amount: 100000, currency: Currency.ars, date: DateTime.now(), paidBy: b, isShared: true, split: const {a: 50, b: 50}, firstInstallment: YearMonth.now()),
@@ -260,5 +264,25 @@ void main() {
     expect(restored.installments, 6);
     expect(restored.amount, 600000);
     expect(restored.deleteRequest, isNull);
+  });
+
+  test('los avisos llevan la misma tag que los del servidor, y retirar un pedido propio no avisa', () async {
+    final repo = MemoryRepository(withDemoData: true);
+    final ana = (await repo.watchUser().first)!;
+    final alerts = SilentNotifier();
+    final state = HouseholdState(repo, ana, notifier: alerts);
+    await settle();
+    final cena = state.expenses.firstWhere((e) => e.description == 'Cena');
+    await state.requestDelete(cena);
+    await settle();
+    await state.cancelDeleteRequest(state.expenses.firstWhere((e) => e.id == cena.id));
+    await settle();
+    expect(alerts.shown, isEmpty);
+
+    // Juan registra un pago: la tag coincide con la del servidor (functions/notify.js).
+    await repo.saveSettlement('demo', Settlement(id: 'p9', from: b, to: a, amount: 1000, currency: Currency.ars, date: DateTime.now(), createdBy: b, status: SettlementStatus.pending));
+    await settle();
+    expect(alerts.tags.single, 'pago-p9-pendiente');
+    state.dispose();
   });
 }

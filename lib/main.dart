@@ -37,16 +37,24 @@ Future<void> main() async {
     await local.init();
     notifier = local;
   }
-  runApp(GastosApp(repo: repo, demo: demo, notifier: notifier));
+  runApp(GastosApp(
+    repo: repo,
+    demo: demo,
+    notifier: notifier,
+    push: demo ? null : PushRegistration(repo),
+  ));
 }
 
 class GastosApp extends StatefulWidget {
-  const GastosApp({super.key, required this.repo, this.demo = false, this.notifier});
+  const GastosApp({super.key, required this.repo, this.demo = false, this.notifier, this.push});
   final Repository repo;
   final bool demo;
 
   /// Avisos del sistema; sin él (demo y tests) no se muestran.
   final Notifier? notifier;
+
+  /// Registro para avisos push (solo con Firebase).
+  final PushRegistration? push;
 
   @override
   State<GastosApp> createState() => _GastosAppState();
@@ -68,6 +76,7 @@ class _GastosAppState extends State<GastosApp> {
       return s..updateUser(user);
     }
     s?.dispose();
+    widget.push?.register(user.id);
     return _state = HouseholdState(widget.repo, user, notifier: widget.notifier);
   }
 

@@ -182,6 +182,9 @@ class MemoryRepository implements Repository {
   }
 
   @override
+  Future<void> savePushToken(String token) async {}
+
+  @override
   Future<void> savePrefs(UserPrefs prefs) async {
     final u = _user!;
     _prefs[u.id] = prefs;

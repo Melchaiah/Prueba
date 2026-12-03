@@ -48,7 +48,7 @@ class HouseholdState extends ChangeNotifier {
       repo.watchBudgets(hid).listen((v) => _loaded('budgets', () => budgets = v), onError: ignore),
       repo.watchGoals(hid).listen((v) => _loaded('goals', () => goals = v), onError: ignore),
       repo.watchDeletions(hid).listen(_onDeletions, onError: ignore),
-      repo.watchFund(hid).listen((v) => _loaded('fund', () => fund = v), onError: ignore),
+      repo.watchFund(hid).listen(_onFund, onError: ignore),
     ]);
   }
 
@@ -84,7 +84,12 @@ class HouseholdState extends ChangeNotifier {
     }
   }
 
-  void _notify(String title, String body) => notifier.show(title, body);
+  /// [tag] es la misma que usa el servidor para el aviso push de la misma
+  /// novedad (ver functions/notify.js): así no se ve dos veces.
+  void _notify(String title, String body, String tag) => notifier.show(title, body, tag: tag);
+
+  /// Pedidos de borrado que retiré yo (no hay que avisarme que se "rechazaron").
+  final _closedByMe = <String>{};
 
   String _money(int cents, Currency c) => formatMoney(cents, c, compact: true);
 
@@ -124,29 +129,35 @@ class HouseholdState extends ChangeNotifier {
       final old = before[e.id];
       final req = e.deleteRequest;
       if (old == null) {
-        if (user.prefs.notifyExpenses && e.isShared && e.paidBy != me) {
-          _notify('${nameOf(e.paidBy)} cargó un gasto${e is RecurringExpense ? ' fijo' : ''}',
-              '${e.description} · ${amount(e)}');
+        // Quien lo cargó (o, en gastos viejos, quien lo pagó).
+        final author = e.updatedBy ?? e.paidBy;
+        if (user.prefs.notifyExpenses && e.isShared && author != me) {
+          _notify('${nameOf(author)} cargó un gasto${e is RecurringExpense ? ' fijo' : ''}',
+              '${e.description} · ${amount(e)}', 'gasto-${e.id}-nuevo');
         }
         continue;
       }
       final oldReq = old.deleteRequest;
       if (req != null && oldReq == null && req.by != me) {
         _notify('${nameOf(req.by)} quiere borrar un gasto',
-            '${label(e)}. Entrá a la app para aceptar o rechazar.');
+            '${label(e)}. Entrá a la app para aceptar o rechazar.', 'gasto-${e.id}-borrar');
       } else if (req == null && oldReq != null && oldReq.by == me) {
-        _notify('Pedido de borrado rechazado', '${nameOf(e.paidBy)} prefirió dejar ${label(e)}.');
+        if (!_closedByMe.remove(e.id)) {
+          _notify('Pedido de borrado rechazado', '${nameOf(e.paidBy)} prefirió dejar ${label(e)}.',
+              'gasto-${e.id}-borrar-no');
+        }
       } else if (user.prefs.notifyExpenses &&
           e.updatedBy != null &&
           e.updatedBy != me &&
           (e.isShared || e.paidBy == me) &&
           _content(e) != _content(old)) {
-        _notify('${nameOf(e.updatedBy!)} modificó un gasto', label(e));
+        _notify('${nameOf(e.updatedBy!)} modificó un gasto', label(e), 'gasto-${e.id}-editado');
       }
     }
     for (final old in before.values) {
       if (!now.containsKey(old.id) && old.deleteRequest?.by == me) {
-        _notify('Gasto borrado', '${nameOf(old.paidBy)} aceptó borrar ${label(old)}.');
+        _notify('Gasto borrado', '${nameOf(old.paidBy)} aceptó borrar ${label(old)}.',
+            'borrado-${DeletionRecord.idFor(old)}');
       }
     }
   }
@@ -160,11 +171,16 @@ class HouseholdState extends ChangeNotifier {
       final old = before[x.id];
       final amount = _money(x.amount, x.currency);
       if (x.isPending && x.createdBy != me && (old == null || !old.isPending)) {
-        _notify('Pago para confirmar', settlementQuestion(x));
+        _notify('Pago para confirmar', settlementQuestion(x), 'pago-${x.id}-pendiente');
       } else if (x.createdBy == me && old != null && old.isPending) {
         final who = nameOf(x.createdBy == x.from ? x.to : x.from);
-        if (x.isConfirmed) _notify('Pago confirmado', '$who confirmó el pago de $amount.');
-        if (x.isRejected) _notify('Pago no confirmado', '$who no confirmó el pago de $amount.');
+        if (x.isConfirmed) {
+          _notify('Pago confirmado', '$who confirmó el pago de $amount.', 'pago-${x.id}-confirmado');
+        }
+        if (x.isRejected) {
+          _notify('Pago no confirmado', '$who no confirmó el pago de $amount.',
+              'pago-${x.id}-rechazado');
+        }
       }
     }
   }
@@ -195,6 +211,7 @@ class HouseholdState extends ChangeNotifier {
           level == BudgetLevel.exceeded
               ? '${b.category} superó el tope de ${_money(b.limit, b.currency)}.'
               : '${b.category} ya usó el 80% de ${_money(b.limit, b.currency)}.',
+          'presupuesto-$key-${level.name}',
         );
       }
     }
@@ -202,6 +219,22 @@ class HouseholdState extends ChangeNotifier {
     for (final e in levels.entries) {
       final old = _budgetLevels[e.key];
       if (old == null || e.value.index > old.index) _budgetLevels[e.key] = e.value;
+    }
+  }
+
+  void _onFund(List<FundMovement> v) {
+    final before = {for (final m in fund) m.id};
+    final first = !_loadedStreams.contains('fund');
+    _loaded('fund', () => fund = v);
+    if (first || !user.prefs.notifyExpenses) return;
+    for (final m in v) {
+      if (before.contains(m.id) || m.createdBy == me) continue;
+      final who = nameOf(m.memberId);
+      _notify(
+        m.isWithdrawal ? '$who sacó plata del fondo' : '$who puso plata en el fondo',
+        _money(m.amount.abs(), m.currency) + (m.note.isEmpty ? '' : ' · ${m.note}'),
+        'fondo-${m.id}',
+      );
     }
   }
 
@@ -216,9 +249,9 @@ class HouseholdState extends ChangeNotifier {
       if (old == null && r.deletedBy != me && r.requestedBy != me) {
         // Los que pedí yo ya se avisan como "Gasto borrado".
         _notify('${nameOf(r.deletedBy)} borró un gasto',
-            '$what. Queda en el registro de gastos borrados.');
+            '$what. Queda en el registro de gastos borrados.', 'borrado-${r.id}');
       } else if (old != null && !old.restored && r.restored && r.restoredBy != me) {
-        _notify('${nameOf(r.restoredBy!)} restauró un gasto', what);
+        _notify('${nameOf(r.restoredBy!)} restauró un gasto', what, 'borrado-${r.id}-restaurado');
       }
     }
   }
@@ -323,7 +356,10 @@ class HouseholdState extends ChangeNotifier {
   Future<void> requestDelete(ExpenseBase e) =>
       repo.setDeleteRequest(hid, e, DeleteRequest(by: me, at: DateTime.now()));
 
-  Future<void> cancelDeleteRequest(ExpenseBase e) => repo.setDeleteRequest(hid, e, null);
+  Future<void> cancelDeleteRequest(ExpenseBase e) {
+    _closedByMe.add(e.id);
+    return repo.setDeleteRequest(hid, e, null);
+  }
 
   /// Quien pagó el gasto acepta (se borra) o lo deja como está.
   Future<void> answerDeleteRequest(ExpenseBase e, {required bool accept}) =>
@@ -465,7 +501,8 @@ class HouseholdState extends ChangeNotifier {
     final w = h.wipe;
     if (!first && w != null && oldWipe == null && w.requestedBy != me) {
       _notify('Pedido para borrar datos',
-          '${nameOf(w.requestedBy)} pidió borrar datos del hogar. Entrá a la app para responder.');
+          '${nameOf(w.requestedBy)} pidió borrar datos del hogar. Entrá a la app para responder.',
+          'borrado-datos');
     }
     // Mantiene al día el nombre del hogar guardado en la cuenta.
     if (user.households[h.id] != h.name) {
