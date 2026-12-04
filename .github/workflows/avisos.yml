@@ -1,0 +1,46 @@
+# Manda los avisos push (gratis, sin plan pago de Firebase): cada 5 minutos
+# lee las novedades que dejó la app y avisa al otro celular por Firebase
+# Cloud Messaging. Ver functions/sender.js.
+#
+# Necesita el secreto FIREBASE_SERVICE_ACCOUNT (clave de la cuenta de
+# servicio de Firebase). GitHub puede demorar las ejecuciones programadas
+# unos minutos cuando está cargado.
+name: Avisos
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: avisos
+  cancel-in-progress: false
+
+jobs:
+  enviar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: functions
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+
+      - name: Mandar avisos
+        working-directory: functions
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA" ]; then
+            echo "::warning::Falta el secreto FIREBASE_SERVICE_ACCOUNT: no se mandan avisos."
+            exit 0
+          fi
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npm ci --omit=dev --no-audit --no-fund
+          node sender.js

@@ -2,8 +2,9 @@
 //
 // Hay dos caminos y los dos usan la misma "tag" para cada novedad, así
 // Android reemplaza un aviso por el otro en vez de mostrarlo dos veces:
-//   - Avisos push (Firebase Cloud Messaging, ver functions/): los manda el
-//     servidor y llegan aunque la app esté cerrada.
+//   - Avisos push (Firebase Cloud Messaging): los manda el "cartero" de
+//     functions/sender.js, que corre en GitHub cada 5 minutos, y llegan
+//     aunque la app esté cerrada.
 //   - Avisos locales: los genera la app cuando le llega un cambio mientras
 //     está abierta (y los de presupuestos, que solo calcula la app).
 

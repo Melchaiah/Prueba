@@ -81,7 +81,7 @@ service cloud.firestore {
           return col == 'expenses' || col == 'recurring';
         }
 
-        allow read: if isMember(hid) && (
+        allow read: if isMember(hid) && col != 'outbox' && (
           !isExpenseCol()
           || resource.data.public == true
           || resource.data.paidBy == request.auth.uid);
@@ -100,7 +100,7 @@ service cloud.firestore {
         // Pagos entre ustedes y registro de borrados tienen sus propias
         // reglas (más abajo).
         function ownRules() {
-          return col == 'settlements' || col == 'deletions' || col == 'fund';
+          return col == 'settlements' || col == 'deletions' || col == 'fund' || col == 'outbox';
         }
 
         allow create: if isMember(hid) && !ownRules() && validWrite();
@@ -132,6 +132,13 @@ service cloud.firestore {
           || wipeApproved()
           || ((resource.data.paidBy == request.auth.uid || alone())
               && (resource.data.public != true || logged() || alone())));
+      }
+
+      // Novedades para avisar a la pareja: la app las deja y el cartero de
+      // avisos (GitHub Actions, con credenciales de administrador) las lee y
+      // las borra. Nadie más las puede leer ni cambiar.
+      match /outbox/{oid} {
+        allow create: if isMember(hid) && request.resource.data.by == request.auth.uid;
       }
 
       // Fondo común: cada uno carga la plata que entra o sale; solo quien la

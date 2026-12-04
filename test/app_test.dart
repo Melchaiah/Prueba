@@ -91,6 +91,10 @@ void main() {
     expect(find.text('Farmacia'), findsOneWidget);
 
     // Ana no puede borrar la cena que pagó Juan: se lo pide.
+    for (var i = 0; i < 10 && find.text('Cena').evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -300));
+      await tester.pumpAndSettle();
+    }
     await tester.ensureVisible(find.text('Cena'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cena'));

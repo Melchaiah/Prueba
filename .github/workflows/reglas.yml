@@ -1,0 +1,42 @@
+# Publica las reglas de Firestore (firestore.rules) cuando cambian, así no
+# hace falta copiarlas a mano en la consola de Firebase.
+#
+# Usa el secreto FIREBASE_SERVICE_ACCOUNT (la misma clave que los avisos).
+# Si la clave no tiene permiso para publicar reglas, avisa y no falla: se
+# pueden seguir publicando a mano.
+name: Publicar reglas
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['firestore.rules', 'firebase.json', '.github/workflows/reglas.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: firebase-rules
+  cancel-in-progress: false
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Publicar reglas de Firestore
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA" ]; then
+            echo "::warning::Falta el secreto FIREBASE_SERVICE_ACCOUNT: publicá las reglas a mano."
+            exit 0
+          fi
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          if ! npx -y firebase-tools@15 deploy --only firestore:rules \
+               --project gastos-pareja-dca73 --non-interactive; then
+            echo "::warning::No se pudieron publicar las reglas (¿la clave no tiene permiso?). Publicalas a mano."
+          fi

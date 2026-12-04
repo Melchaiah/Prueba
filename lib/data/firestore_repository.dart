@@ -252,8 +252,61 @@ class FirestoreRepository implements Repository {
       .set({'prefs': prefs.toMap()}, SetOptions(merge: true));
 
   @override
-  Future<void> setWipe(String hid, WipeRequest? wipe) =>
-      _household(hid).update({'wipe': wipe?.toMap() ?? FieldValue.delete()});
+  Future<void> setWipe(String hid, WipeRequest? wipe) async {
+    final before = await _cached(_household(hid));
+    final batch = _db.batch()
+      ..update(_household(hid), {'wipe': wipe?.toMap() ?? FieldValue.delete()});
+    if (before != null) {
+      _outbox(batch, hid, 'household', hid, before, {
+        ...Map.of(before)..remove('wipe'),
+        'wipe': ?wipe?.toMap(),
+      });
+    }
+    await batch.commit();
+  }
+
+  // --------------------------------------------------- Novedades (avisos)
+  //
+  // Cada cambio que le interesa a la pareja deja una "novedad" en
+  // households/{hid}/outbox, en la misma operación. El cartero de avisos
+  // (functions/sender.js, que corre en GitHub cada 5 minutos) las lee, manda
+  // los avisos push y las borra.
+
+  /// Versión que ya tiene la app (sin leer de nuevo del servidor).
+  Future<Map<String, dynamic>?> _cached(DocumentReference<Map<String, dynamic>> ref) async {
+    try {
+      final snap = await ref.get(const GetOptions(source: Source.cache));
+      return snap.exists ? snap.data() : null;
+    } catch (_) {
+      return null; // no estaba (por ejemplo, un documento nuevo)
+    }
+  }
+
+  void _outbox(WriteBatch batch, String hid, String kind, String docId,
+      Map<String, dynamic>? before, Map<String, dynamic>? after) {
+    batch.set(_col(hid, 'outbox').doc(), {
+      'kind': kind,
+      'docId': docId,
+      'before': before,
+      'after': after,
+      'by': _uid,
+      'at': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Guarda un gasto (o gasto fijo) y deja la novedad si lo ven los dos.
+  Future<void> _saveMovement(String hid, String col, String kind, ExpenseBase e,
+      Map<String, dynamic> data) async {
+    final owner = await _owner(hid, e.paidBy);
+    final ref = _col(hid, col).doc(e.id);
+    final before = await _cached(ref);
+    final public = isPublic(e, owner);
+    final after = {...data, 'updatedBy': _uid, 'public': public};
+    final batch = _db.batch()..set(ref, after);
+    // Lo privado no se avisa (y la novedad no debe mostrar sus datos).
+    if (public) _outbox(batch, hid, kind, e.id, before, after);
+    await batch.commit();
+  }
 
   @override
   Future<void> wipeData(String hid, WipeScope scope) async {
@@ -335,12 +388,8 @@ class FirestoreRepository implements Repository {
       _householdFrom(await _household(hid).get()).member(memberId);
 
   @override
-  Future<void> saveExpense(String hid, Expense e) async {
-    final owner = await _owner(hid, e.paidBy);
-    await _col(hid, 'expenses')
-        .doc(e.id)
-        .set({...e.toMap(), 'updatedBy': _uid, 'public': isPublic(e, owner)});
-  }
+  Future<void> saveExpense(String hid, Expense e) =>
+      _saveMovement(hid, 'expenses', 'expense', e, e.toMap());
 
   /// Borra un gasto. Si lo ven los dos, en la misma operación deja el
   /// registro del borrado (las reglas de Firestore lo exigen).
@@ -350,6 +399,7 @@ class FirestoreRepository implements Repository {
     if (isPublic(e, owner)) {
       final r = DeletionRecord.of(e, deletedBy: _uid, at: DateTime.now());
       batch.set(_col(hid, 'deletions').doc(r.id), r.toMap());
+      _outbox(batch, hid, 'deletion', r.id, null, r.toMap());
     }
     batch.delete(_col(hid, col).doc(e.id));
     await batch.commit();
@@ -359,21 +409,28 @@ class FirestoreRepository implements Repository {
   Future<void> deleteExpense(String hid, Expense e) => _deleteLogged(hid, 'expenses', e);
 
   @override
-  Future<void> saveRecurring(String hid, RecurringExpense r) async {
-    final owner = await _owner(hid, r.paidBy);
-    await _col(hid, 'recurring')
-        .doc(r.id)
-        .set({...r.toMap(), 'updatedBy': _uid, 'public': isPublic(r, owner)});
-  }
+  Future<void> saveRecurring(String hid, RecurringExpense r) =>
+      _saveMovement(hid, 'recurring', 'recurring', r, r.toMap());
 
   @override
   Future<void> setDeleteRequest(String hid, ExpenseBase e, DeleteRequest? request) async {
     final col = e is RecurringExpense ? 'recurring' : 'expenses';
-    await _col(hid, col).doc(e.id).update({
-      'deleteRequest': request?.toMap() ?? FieldValue.delete(),
-      // Quién cerró el pedido: si lo retiró quien lo pidió, no se avisa.
-      if (request == null) 'deleteRequestClosedBy': _uid,
-    });
+    final ref = _col(hid, col).doc(e.id);
+    final before = await _cached(ref);
+    final batch = _db.batch()
+      ..update(ref, {
+        'deleteRequest': request?.toMap() ?? FieldValue.delete(),
+        // Quién cerró el pedido: si lo retiró quien lo pidió, no se avisa.
+        if (request == null) 'deleteRequestClosedBy': _uid,
+      });
+    if (before != null) {
+      _outbox(batch, hid, col == 'recurring' ? 'recurring' : 'expense', e.id, before, {
+        ...Map.of(before)..remove('deleteRequest'),
+        if (request != null) 'deleteRequest': request.toMap(),
+        if (request == null) 'deleteRequestClosedBy': _uid,
+      });
+    }
+    await batch.commit();
   }
 
   @override
@@ -395,12 +452,13 @@ class FirestoreRepository implements Repository {
       Expense x => x.toMap(),
       _ => <String, dynamic>{},
     };
+    final restored = {...data, 'updatedBy': _uid, 'public': isPublic(e, owner)};
+    final now = DateTime.now().millisecondsSinceEpoch;
     final batch = _db.batch()
-      ..set(_col(hid, col).doc(e.id), {...data, 'updatedBy': _uid, 'public': isPublic(e, owner)})
-      ..update(_col(hid, 'deletions').doc(record.id), {
-        'restoredBy': _uid,
-        'restoredAt': DateTime.now().millisecondsSinceEpoch,
-      });
+      ..set(_col(hid, col).doc(e.id), restored)
+      ..update(_col(hid, 'deletions').doc(record.id), {'restoredBy': _uid, 'restoredAt': now});
+    _outbox(batch, hid, 'deletion', record.id, record.toMap(),
+        {...record.toMap(), 'restoredBy': _uid, 'restoredAt': now});
     await batch.commit();
   }
   @override
@@ -408,11 +466,24 @@ class FirestoreRepository implements Repository {
   @override
   Future<void> deleteIncome(String hid, String id) => _col(hid, 'incomes').doc(id).delete();
   @override
-  Future<void> saveSettlement(String hid, Settlement s) =>
-      _col(hid, 'settlements').doc(s.id).set(s.toMap());
+  Future<void> saveSettlement(String hid, Settlement s) async {
+    final ref = _col(hid, 'settlements').doc(s.id);
+    final before = await _cached(ref);
+    final batch = _db.batch()..set(ref, s.toMap());
+    _outbox(batch, hid, 'settlement', s.id, before, s.toMap());
+    await batch.commit();
+  }
+
   @override
-  Future<void> setSettlementStatus(String hid, String id, SettlementStatus status) =>
-      _col(hid, 'settlements').doc(id).update({'status': status.name});
+  Future<void> setSettlementStatus(String hid, String id, SettlementStatus status) async {
+    final ref = _col(hid, 'settlements').doc(id);
+    final before = await _cached(ref);
+    final batch = _db.batch()..update(ref, {'status': status.name});
+    if (before != null) {
+      _outbox(batch, hid, 'settlement', id, before, {...before, 'status': status.name});
+    }
+    await batch.commit();
+  }
   @override
   Future<void> deleteSettlement(String hid, String id) =>
       _col(hid, 'settlements').doc(id).delete();
@@ -425,8 +496,13 @@ class FirestoreRepository implements Repository {
   Stream<List<FundMovement>> watchFund(String hid) => _all(hid, 'fund', FundMovement.fromMap)
       .map((l) => l..sort((a, b) => b.date.compareTo(a.date)));
   @override
-  Future<void> saveFundMovement(String hid, FundMovement m) =>
-      _col(hid, 'fund').doc(m.id).set(m.toMap());
+  Future<void> saveFundMovement(String hid, FundMovement m) async {
+    final ref = _col(hid, 'fund').doc(m.id);
+    final before = await _cached(ref);
+    final batch = _db.batch()..set(ref, m.toMap());
+    _outbox(batch, hid, 'fund', m.id, before, m.toMap());
+    await batch.commit();
+  }
   @override
   Future<void> deleteFundMovement(String hid, String id) => _col(hid, 'fund').doc(id).delete();
 
