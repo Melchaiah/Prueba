@@ -1,16 +1,12 @@
-# Manda los avisos push (gratis, sin plan pago de Firebase): cada 5 minutos
-# lee las novedades que dejó la app y avisa al otro celular por Firebase
-# Cloud Messaging. Ver functions/sender.js.
+# Manda a mano los avisos pendientes (functions/sender.js). El envío de todos
+# los días lo hace el script de Google (functions/apps-script/Avisos.gs) cada
+# 1 minuto: la tarea programada de GitHub no arrancaba de forma confiable.
 #
 # Necesita el secreto FIREBASE_SERVICE_ACCOUNT (clave de la cuenta de
-# servicio de Firebase). GitHub puede demorar las ejecuciones programadas
-# unos minutos cuando está cargado.
+# servicio de Firebase).
 name: Avisos
 
 on:
-  schedule:
-    # Corrido 2 minutos de los múltiplos de 5, que GitHub tiene más cargados.
-    - cron: '2-59/5 * * * *'
   workflow_dispatch:
 
 concurrency:

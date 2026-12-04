@@ -39,9 +39,9 @@ y ven todo sincronizado en tiempo real.
 - **Avisos push**: llegan aunque la app esté cerrada (pagos para confirmar, confirmados
   o rechazados, gastos nuevos o modificados, pedidos de borrado, gastos borrados, plata del
   fondo y pedidos de borrar datos). Gratis, sin plan pago de Firebase: la app deja cada
-  novedad en `households/{hid}/outbox` y un "cartero" (`functions/sender.js`) que corre en
-  GitHub Actions cada 5 minutos manda los avisos por Firebase Cloud Messaging. Pueden
-  demorar de 5 a 15 minutos. Con la app abierta, la app muestra el aviso al instante y
+  novedad en `households/{hid}/outbox` y un "cartero" que corre cada 1 minuto en Google
+  Apps Script (`functions/apps-script/Avisos.gs`) manda los avisos por Firebase Cloud
+  Messaging. Llegan en 1 o 2 minutos. Con la app abierta, la app muestra el aviso al instante y
   Android no lo duplica. Los de presupuestos los calcula la app.
 - **Ingresos** de cada uno por mes y una **tabla del mes** con ingresos, gastos y cuánto
   **le queda** a cada uno, más el total de los dos y el % del ingreso que se gastó.
@@ -111,16 +111,19 @@ flutter run -d chrome            # en el navegador
    # queda en build/app/outputs/flutter-apk/app-release.apk
    ```
 
-## Avisos push (cartero en GitHub)
+## Avisos push (cartero en Google Apps Script)
 
 1. Firebase › Configuración del proyecto › Cuentas de servicio › **Generar nueva clave
    privada** (se descarga un `.json`). No hace falta el plan Blaze ni roles extra.
-2. Guardar todo el contenido del `.json` como secreto de GitHub **`FIREBASE_SERVICE_ACCOUNT`**.
-3. Listo: el workflow **Avisos** corre cada 5 minutos (también se puede lanzar a mano).
-   Con la misma clave, **Publicar reglas** intenta publicar `firestore.rules` cuando cambia.
+2. En https://script.google.com: **Nuevo proyecto**, borrar el código de ejemplo y pegar
+   todo `functions/apps-script/Avisos.gs` (se genera con `node apps-script/armar.js`).
+3. ⚙️ Configuración del proyecto › **Propiedades de la secuencia de comandos** › agregar
+   `SA_JSON` con todo el contenido del `.json`.
+4. En el editor, elegir la función **instalar** y tocar **Ejecutar** (pide permisos la
+   primera vez). Crea el activador que corre `enviarAvisos` cada minuto.
 
-GitHub desactiva las tareas programadas de un repositorio público si pasan 60 días sin
-cambios; se reactivan desde Actions › Avisos › Enable workflow.
+Para mandar los pendientes a mano también está el workflow **Avisos** de GitHub (usa el
+secreto `FIREBASE_SERVICE_ACCOUNT`), y **Publicar reglas** publica `firestore.rules`.
 
 ## Estructura del código
 
