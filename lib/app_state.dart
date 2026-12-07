@@ -33,7 +33,7 @@ enum MovementKind {
 /// Datos del hogar en vivo. Se suscribe a todas las colecciones y avisa a
 /// la UI cuando algo cambia (incluidos los cambios que hace la pareja).
 class HouseholdState extends ChangeNotifier {
-  HouseholdState(this.repo, this.user, {Notifier? notifier})
+  HouseholdState(this.repo, this.user, {Notifier? notifier, this.partnerAlerts = true})
       : notifier = notifier ?? SilentNotifier() {
     final hid = user.householdId!;
     // Los errores de escucha los reintenta el repositorio; acá solo se evita
@@ -86,7 +86,14 @@ class HouseholdState extends ChangeNotifier {
 
   /// [tag] es la misma que usa el servidor para el aviso push de la misma
   /// novedad (ver functions/notify.js): así no se ve dos veces.
-  void _notify(String title, String body, String tag) => notifier.show(title, body, tag: tag);
+  void _notify(String title, String body, String tag) {
+    if (partnerAlerts) notifier.show(title, body, tag: tag);
+  }
+
+  /// Si la app avisa por su cuenta lo que hace la pareja. En el celular es
+  /// false: eso llega por push (functions/), y si la app también avisara, al
+  /// abrirla mostraría de nuevo lo que ya llegó por push.
+  final bool partnerAlerts;
 
   /// Pedidos de borrado que retiré yo (no hay que avisarme que se "rechazaron").
   final _closedByMe = <String>{};
@@ -206,12 +213,13 @@ class HouseholdState extends ChangeNotifier {
         final level = levels[key];
         final old = _budgetLevels[key] ?? BudgetLevel.ok;
         if (level == null || level.index <= old.index) continue;
-        _notify(
+        // Los presupuestos solo los calcula la app: este aviso va siempre.
+        notifier.show(
           level == BudgetLevel.exceeded ? 'Se pasaron del presupuesto' : 'Cerca del tope',
           level == BudgetLevel.exceeded
               ? '${b.category} superó el tope de ${_money(b.limit, b.currency)}.'
               : '${b.category} ya usó el 80% de ${_money(b.limit, b.currency)}.',
-          'presupuesto-$key-${level.name}',
+          tag: 'presupuesto-$key-${level.name}',
         );
       }
     }

@@ -77,7 +77,13 @@ class _GastosAppState extends State<GastosApp> {
     }
     s?.dispose();
     widget.push?.register(user.id);
-    return _state = HouseholdState(widget.repo, user, notifier: widget.notifier);
+    return _state = HouseholdState(
+      widget.repo,
+      user,
+      notifier: widget.notifier,
+      // Con avisos push, lo de la pareja llega solo por push (sin duplicados).
+      partnerAlerts: widget.push == null,
+    );
   }
 
   @override

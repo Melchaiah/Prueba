@@ -1,7 +1,8 @@
 // Avisos del sistema.
 //
-// Hay dos caminos y los dos usan la misma "tag" para cada novedad, así
-// Android reemplaza un aviso por el otro en vez de mostrarlo dos veces:
+// Lo que hace la pareja llega por push; la app avisa por su cuenta solo los
+// presupuestos (y, sin push, como en el modo demo, también lo de la pareja).
+// Los dos caminos usan la misma "tag" para cada novedad:
 //   - Avisos push (Firebase Cloud Messaging): los manda el "cartero" de
 //     functions/sender.js, que corre en GitHub cada 5 minutos, y llegan
 //     aunque la app esté cerrada.

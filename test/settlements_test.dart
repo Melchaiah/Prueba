@@ -285,4 +285,22 @@ void main() {
     expect(alerts.tags.single, 'pago-p9-pendiente');
     state.dispose();
   });
+
+  test('con avisos push, la app no repite lo de la pareja (solo presupuestos)', () async {
+    final repo = MemoryRepository(withDemoData: true);
+    final ana = (await repo.watchUser().first)!;
+    final alerts = SilentNotifier();
+    final state = HouseholdState(repo, ana, notifier: alerts, partnerAlerts: false);
+    await settle();
+    repo.switchToPartner();
+    await repo.saveExpense(
+      'demo',
+      Expense(id: 'n9', description: 'Pizza', category: 'Salidas', amount: 2000000, currency: Currency.ars, date: DateTime.now(), paidBy: b, isShared: true, split: const {a: 50, b: 50}, firstInstallment: YearMonth.now()),
+    );
+    repo.switchToPartner();
+    await settle();
+    // "Juan cargó un gasto" llega por push; el presupuesto pasado sí lo avisa la app.
+    expect(alerts.shown.map((x) => x.$1), ['Se pasaron del presupuesto']);
+    state.dispose();
+  });
 }

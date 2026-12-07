@@ -41,8 +41,8 @@ y ven todo sincronizado en tiempo real.
   fondo y pedidos de borrar datos). Gratis, sin plan pago de Firebase: la app deja cada
   novedad en `households/{hid}/outbox` y un "cartero" que corre cada 1 minuto en Google
   Apps Script (`functions/apps-script/Avisos.gs`) manda los avisos por Firebase Cloud
-  Messaging. Llegan en 1 o 2 minutos. Con la app abierta, la app muestra el aviso al instante y
-  Android no lo duplica. Los de presupuestos los calcula la app.
+  Messaging. Llegan en 1 o 2 minutos. Lo de la pareja llega solo por push (así no se repite
+  al abrir la app); los avisos de presupuestos los genera la app.
 - **Ingresos** de cada uno por mes y una **tabla del mes** con ingresos, gastos y cuánto
   **le queda** a cada uno, más el total de los dos y el % del ingreso que se gastó.
 - **Gastos fijos mensuales** (alquiler, servicios, suscripciones) que se repiten solos.
